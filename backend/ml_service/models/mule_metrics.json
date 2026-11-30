@@ -1,0 +1,75 @@
+{
+  "dataset": "sarimahsan/pakistan-financial-mule-network",
+  "accounts_total": 100000,
+  "train_accounts": 80000,
+  "test_accounts": 20000,
+  "feature_names": [
+    "opened_day",
+    "sim_age_days",
+    "is_business_account",
+    "device_shared_accounts",
+    "cnic_shared_accounts",
+    "in_tx_count",
+    "in_unique_senders",
+    "in_total_amount",
+    "in_avg_amount",
+    "in_max_amount",
+    "out_tx_count",
+    "out_unique_receivers",
+    "out_total_amount",
+    "out_avg_amount",
+    "out_max_amount",
+    "pass_through_ratio",
+    "net_flow_ratio",
+    "fan_in_out_product",
+    "cross_inst_in_ratio",
+    "cross_inst_out_ratio",
+    "raast_ratio",
+    "ibft_ratio",
+    "active_span_days",
+    "tx_per_active_day",
+    "small_out_ratio"
+  ],
+  "binary_mule": {
+    "roc_auc": 1.0,
+    "pr_auc": 0.9998,
+    "accuracy": 0.9997,
+    "precision_at_0_7": 0.9904,
+    "recall_at_0_7": 0.9952,
+    "f1_at_0_7": 0.9928
+  },
+  "lookalike_false_positive_rates": {
+    "kameti": {
+      "count": 37,
+      "false_positive_rate": 0.0
+    },
+    "remittance": {
+      "count": 38,
+      "false_positive_rate": 0.0
+    },
+    "merchant": {
+      "count": 38,
+      "false_positive_rate": 0.0
+    },
+    "normal": {
+      "count": 19472,
+      "false_positive_rate": 0.0002
+    }
+  },
+  "typology_classifier": {
+    "accuracy": 0.9997,
+    "macro_f1": 0.9914,
+    "classes": [
+      "cnic_reuse",
+      "device_ring",
+      "dormant_active",
+      "fan_in_fan_out",
+      "kameti",
+      "layered_chain",
+      "merchant",
+      "normal",
+      "remittance",
+      "smurfing"
+    ]
+  }
+}

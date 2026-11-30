@@ -1,0 +1,196 @@
+{
+  "artifact_type": "ieee_cis_error_overlap_v1",
+  "seed": 42,
+  "split": {
+    "method": "chronological_by_TransactionDT",
+    "train": 0.7,
+    "validation": 0.15,
+    "test": 0.15
+  },
+  "thresholds": {
+    "XGBoost": 0.1591566801071167,
+    "IsolationForest": -0.14023856393680512,
+    "MiniLM": 0.769625669027585
+  },
+  "validation": {
+    "models": {
+      "XGBoost": {
+        "threshold": 0.1591566801071167,
+        "roc_auc": 0.9185473252916173,
+        "pr_auc": 0.594941300610291,
+        "precision": 0.6133281673769857,
+        "recall": 0.5203813280736358,
+        "f1": 0.5630446380935443,
+        "false_positives": 998,
+        "false_negatives": 1459,
+        "true_positives": 1583,
+        "true_negatives": 84541,
+        "confusion_matrix": [
+          [
+            84541,
+            998
+          ],
+          [
+            1459,
+            1583
+          ]
+        ]
+      },
+      "IsolationForest": {
+        "threshold": -0.14023856393680512,
+        "roc_auc": 0.7690213534673147,
+        "pr_auc": 0.17724853194022883,
+        "precision": 0.21498371335504887,
+        "recall": 0.28205128205128205,
+        "f1": 0.24399260628465805,
+        "false_positives": 3133,
+        "false_negatives": 2184,
+        "true_positives": 858,
+        "true_negatives": 82406,
+        "confusion_matrix": [
+          [
+            82406,
+            3133
+          ],
+          [
+            2184,
+            858
+          ]
+        ]
+      },
+      "MiniLM": {
+        "threshold": 0.769625669027585,
+        "roc_auc": 0.7947507674562002,
+        "pr_auc": 0.1668974010710412,
+        "precision": 0.21153846153846154,
+        "recall": 0.3254437869822485,
+        "f1": 0.2564102564102564,
+        "false_positives": 3690,
+        "false_negatives": 2052,
+        "true_positives": 990,
+        "true_negatives": 81849,
+        "confusion_matrix": [
+          [
+            81849,
+            3690
+          ],
+          [
+            2052,
+            990
+          ]
+        ]
+      }
+    },
+    "error_overlap": {
+      "total_fraud": 3042,
+      "xgb_true_positives": 1583,
+      "xgb_false_negatives": 1459,
+      "isolation_forest_true_positives": 858,
+      "minilm_true_positives": 990,
+      "xgb_misses_caught_by_isolation_forest": 112,
+      "xgb_misses_caught_by_minilm": 180,
+      "xgb_misses_caught_by_either": 260,
+      "xgb_misses_caught_by_both": 32,
+      "fraud_missed_by_all_three": 1199,
+      "isolation_forest_recovery_rate_of_xgb_misses": 0.07676490747087046,
+      "minilm_recovery_rate_of_xgb_misses": 0.12337217272104181,
+      "either_model_recovery_rate_of_xgb_misses": 0.1782042494859493,
+      "both_model_recovery_rate_of_xgb_misses": 0.02193283070596299,
+      "all_three_miss_rate_among_fraud": 0.39414858645627876,
+      "fraud_xgb_if_prediction_overlap": 746,
+      "fraud_xgb_minilm_prediction_overlap": 810,
+      "fraud_if_minilm_prediction_overlap": 486
+    }
+  },
+  "test": {
+    "models": {
+      "XGBoost": {
+        "threshold": 0.1591566801071167,
+        "roc_auc": 0.9055871828744677,
+        "pr_auc": 0.5466128834933291,
+        "precision": 0.5315717227179135,
+        "recall": 0.5024326954265326,
+        "f1": 0.5165916291479072,
+        "false_positives": 1365,
+        "false_negatives": 1534,
+        "true_positives": 1549,
+        "true_negatives": 84133,
+        "confusion_matrix": [
+          [
+            84133,
+            1365
+          ],
+          [
+            1534,
+            1549
+          ]
+        ]
+      },
+      "IsolationForest": {
+        "threshold": -0.14023856393680512,
+        "roc_auc": 0.761256509125255,
+        "pr_auc": 0.10759631630816645,
+        "precision": 0.1591924795808291,
+        "recall": 0.33506325008108984,
+        "f1": 0.2158378604262432,
+        "false_positives": 5456,
+        "false_negatives": 2050,
+        "true_positives": 1033,
+        "true_negatives": 80042,
+        "confusion_matrix": [
+          [
+            80042,
+            5456
+          ],
+          [
+            2050,
+            1033
+          ]
+        ]
+      },
+      "MiniLM": {
+        "threshold": 0.769625669027585,
+        "roc_auc": 0.7844525399023167,
+        "pr_auc": 0.12724260110864793,
+        "precision": 0.17416602017067495,
+        "recall": 0.2912747324035031,
+        "f1": 0.21798761985677872,
+        "false_positives": 4258,
+        "false_negatives": 2185,
+        "true_positives": 898,
+        "true_negatives": 81240,
+        "confusion_matrix": [
+          [
+            81240,
+            4258
+          ],
+          [
+            2185,
+            898
+          ]
+        ]
+      }
+    },
+    "error_overlap": {
+      "total_fraud": 3083,
+      "xgb_true_positives": 1549,
+      "xgb_false_negatives": 1534,
+      "isolation_forest_true_positives": 1033,
+      "minilm_true_positives": 898,
+      "xgb_misses_caught_by_isolation_forest": 187,
+      "xgb_misses_caught_by_minilm": 217,
+      "xgb_misses_caught_by_either": 336,
+      "xgb_misses_caught_by_both": 68,
+      "fraud_missed_by_all_three": 1198,
+      "isolation_forest_recovery_rate_of_xgb_misses": 0.12190352020860495,
+      "minilm_recovery_rate_of_xgb_misses": 0.14146023468057367,
+      "either_model_recovery_rate_of_xgb_misses": 0.21903520208604954,
+      "both_model_recovery_rate_of_xgb_misses": 0.04432855280312908,
+      "all_three_miss_rate_among_fraud": 0.388582549464807,
+      "fraud_xgb_if_prediction_overlap": 846,
+      "fraud_xgb_minilm_prediction_overlap": 681,
+      "fraud_if_minilm_prediction_overlap": 439
+    }
+  },
+  "research_conclusion": "Meaningful complementary recovery detected: IF/MiniLM recover at least 10% of XGBoost's test false negatives."
+}

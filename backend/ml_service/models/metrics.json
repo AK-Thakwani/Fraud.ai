@@ -1,0 +1,51 @@
+{
+  "xgboost": {
+    "accuracy": 0.7872625055034376,
+    "precision": 0.10099973391112632,
+    "recall": 0.6428744253568837,
+    "f1": 0.17457293035479632,
+    "auc": 0.7979392407962765
+  },
+  "iso_score_range": {
+    "min": -0.6807681479772668,
+    "max": -0.4131700348961999
+  },
+  "temporal_drift": {
+    "average_psi": 0.0,
+    "psi_by_feature": {
+      "amount": 0.0001,
+      "hour_of_day": 0.0001,
+      "day_of_week": 0.0001,
+      "is_weekend": 0.0,
+      "user_avg_amount": 0.0001,
+      "user_transaction_count": 0.0,
+      "user_days_active": 0.0,
+      "user_failed_attempts": 0.0,
+      "merchant_risk_score": 0.0,
+      "category_risk": 0.0,
+      "location_change": 0.0,
+      "new_merchant": 0.0,
+      "new_device": 0.0001,
+      "amount_deviation": 0.0001,
+      "velocity_score": 0.0
+    },
+    "ks_by_feature": {
+      "amount": 0.0023,
+      "hour_of_day": 0.0026,
+      "day_of_week": 0.0025,
+      "is_weekend": 0.0007,
+      "user_avg_amount": 0.0025,
+      "user_transaction_count": 0.0017,
+      "user_days_active": 0.0017,
+      "user_failed_attempts": 0.0,
+      "merchant_risk_score": 0.0024,
+      "category_risk": 0.0012,
+      "location_change": 0.0021,
+      "new_merchant": 0.0004,
+      "new_device": 0.003,
+      "amount_deviation": 0.0027,
+      "velocity_score": 0.0017
+    },
+    "protocol": "Strict Chronological Zero-Leakage (Nature 2026 methodology)"
+  }
+}

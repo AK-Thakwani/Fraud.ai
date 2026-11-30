@@ -1,0 +1,30 @@
+# Environment & Secrets (NEVER commit)
+.env
+*.env
+.env.*
+!.env.example
+ai-engine/kaggle.json
+*.pem
+*.key
+
+# Large Datasets & Embedding Caches (exceeds GitHub 100 MB limit)
+ai-engine/data/
+backend/ml_service/data/
+ai-engine/models/ieee_encoder_cache/
+*.npy
+*.parquet
+*.zip
+
+# Dependencies & Virtual Environments
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Build, IDE & Coverage Artifacts
+coverage/
+frontend/build/
+logs/
+*.log
+.idea/

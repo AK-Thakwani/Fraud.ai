@@ -1,0 +1,42 @@
+name: Local AI Dev Setup
+version: 1.0.0
+schema: v1
+
+models:
+  # Best for coding
+  - name: qwen-coder
+    provider: ollama
+    model: qwen2.5-coder:1.5b
+    roles:
+      - chat
+      - edit
+      - apply
+
+  # General reasoning / explanations
+  - name: llama3
+    provider: ollama
+    model: llama3.2:latest
+    roles:
+      - chat
+
+context:
+  - provider: code
+  - provider: docs
+  - provider: diff
+  - provider: terminal
+
+completionOptions:
+  temperature: 0.2
+  maxTokens: 1024
+
+slashCommands:
+  - name: explain
+    description: Explain selected code
+  - name: refactor
+    description: Improve code quality
+  - name: fix
+    description: Fix bugs in selected code
+
+embeddingsProvider:
+  provider: ollama
+  model: nomic-embed-text

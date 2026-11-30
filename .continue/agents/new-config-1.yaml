@@ -1,0 +1,40 @@
+name: Local AI Coding Setup
+version: 1.0.0
+schema: v1
+
+models:
+  # Primary coding model
+  - name: qwen-coder
+    provider: ollama
+    model: qwen2.5-coder:1.5b
+    roles:
+      - chat
+      - edits
+      - apply
+      - autocomplete
+
+  # Reasoning / explanations
+  - name: llama3-chat
+    provider: ollama
+    model: llama3.2:latest
+    roles:
+      - chat
+
+context:
+  - provider: code
+  - provider: docs
+  - provider: diff
+  - provider: terminal
+  - provider: problems
+  - provider: folder
+
+embeddingsProvider:
+  provider: ollama
+  model: nomic-embed-text
+
+completionOptions:
+  temperature: 0.2
+  maxTokens: 1024
+
+reranker:
+  name: nomic

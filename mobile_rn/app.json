@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "Fraud AI Mobile",
+    "slug": "fraud-ai-mobile",
+    "scheme": "fraud-ai-mobile",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        },
+        "NSFaceIDUsageDescription": "This app requires FaceID to secure your forensic transactions and automatically log you in."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#FFFFFF"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-font",
+      "expo-video",
+      "expo-web-browser"
+    ],
+    "extra": {
+      "API_URL": "http://192.168.1.16:5000/api"
+    }
+  }
+}
