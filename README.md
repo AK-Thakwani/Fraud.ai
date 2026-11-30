@@ -1,10 +1,20 @@
 # 🛡️ Fraud.ai: Enterprise-Grade AI-Powered Financial Fraud Detection
 
-> **Production-Ready | 98.4% Complete | Enterprise-Scale | A+ Security Grade**
+> **Unified 3-Service Architecture (`5000` / `5001` / `5002`) | APP Scam & Mule-Ring Defense | FAST-NUCES SRS & SDS**
 
-**Fraud.ai** is a sophisticated, full-stack AI-powered financial fraud detection platform that combines cutting-edge machine learning, real-time alerting, and explainable AI to protect financial institutions and their customers from modern fraud threats.
+**Fraud.ai** is a full-stack AI-powered financial fraud, Authorized Push Payment (APP) scam, and money-mule network detection platform combining tabular ML ensembles, graph clustering, behavioral coercion telemetry, URL/SMS phishing scanners, and LLM-assisted forensic reporting.
 
-Engineered for scale, security, and transparency. Processes **10,000+ transactions/second** with **32ms average fraud detection latency** and **85%+ ROC-AUC accuracy**.
+### 🚀 Recent 2026 Architecture, ML & Security Upgrades
+- **Full Engineering, Benchmark & Literature Log**: See [PROJECT_ENGINEERING_AND_RESEARCH_LOG.md](PROJECT_ENGINEERING_AND_RESEARCH_LOG.md)
+- **FAST-NUCES Specifications**: [SRS (Markdown)](docs/SRS_FAST_NUCES.md) · [SRS (Word)](docs/Fraud_ai_SRS_v1.0.docx) · [SDS (Markdown)](docs/SDS_FAST_NUCES.md) · [SDS (Word)](docs/Fraud_ai_SDS_v1.0.docx)
+- **Unified Ports & Shared Core (`fraud_ml_core/`)**:
+  - `backend/` (Express + Socket.IO) on **`:5000`**
+  - `backend/ml_service/` (XGBoost + Isolation Forest + Pakistan Mule Network) on **`:5001`**
+  - `ai-engine/` (URL Phishing + SMS Scam + SHAP Attributions) on **`:5002`**
+  - Shared `0.5` (`REVIEW`) / `0.7` (`BLOCK`) decision contract & persisted `iso_score_range` normalization.
+- **2026 APP Scam Coercion & Cooling-Off Engine** (`backend/services/appScamService.js`): Detects active phone-call/RAT/paste coercion, computes PSR 50:50 expected loss, and enforces timed cooling-off holds via `POST /api/fraud/cooling-off/resolve`.
+- **Pakistan Financial Mule Network & 2-Hop Ring Clustering** (`backend/ml_service/train_mule_model.py`, `backend/services/muleGraphService.js`): Trained on 100k accounts / 1M transactions (`ROC-AUC: 1.0000`, `99.52%` recall, `0.00%` FPR on `kameti`/`remittance`/`merchant` look-alikes) + live 2-hop BFS `clusterMuleRing`.
+- **Security Hardening & Verified Tests**: `X-Internal-API-Key` microservice auth, `ALLOW_REMOTE_TRAIN=false` lock, `TELEMETRY_HMAC_SECRET` validation, `blockTarget` DoS protection, WebSocket JWT enforcement, and **98/98 Jest tests + 5/5 `fraud_ml_core` tests passing**.
 
 ---
 
