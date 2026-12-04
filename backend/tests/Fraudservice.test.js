@@ -278,23 +278,66 @@ describe('verifyTransaction', () => {
 });
 
 describe('blockTarget', () => {
-    test('blocks a merchant', async () => {
-        db.query.mockResolvedValueOnce({ rows: [] });
-        const result = await fraudService.blockTarget('merchant', 'Scammy Store', 'Reported fraud');
-        expect(result).toBe(true);
-        expect(db.query).toHaveBeenCalledWith(expect.stringContaining('MerchantRegistry'), expect.any(Array));
+    const makeClient = () => {
+        const client = { query: jest.fn().mockResolvedValue({ rowCount: 1, rows: [{ id: 1 }] }), release: jest.fn() };
+        db.connect.mockResolvedValue(client);
+        return client;
+    };
+
+    test('records an ordinary merchant report for review', async () => {
+        const client = makeClient();
+        const result = await fraudService.blockTarget('merchant', 'Scammy Store', 'Reported fraud', 10, false);
+        expect(result).toEqual({ status: 'PENDING_REVIEW', duplicate: false });
+        expect(client.query).toHaveBeenCalledWith(
+            'SELECT pg_advisory_xact_lock(104389, $1::integer)',
+            [10]
+        );
+        expect(client.query).toHaveBeenCalledWith(
+            'INSERT INTO FraudTargetReportAttempts (reporter_id) VALUES ($1)',
+            [10]
+        );
+        expect(client.query).toHaveBeenCalledWith(
+            expect.stringContaining('INSERT INTO FraudTargetReports'),
+            ['merchant', 'scammy store', 'Reported fraud', 10, 'PENDING_REVIEW', null]
+        );
+        expect(client.query.mock.calls.some(([sql]) => String(sql).includes('MerchantRegistry'))).toBe(false);
     });
 
-    test('blocks an account number', async () => {
-        db.query.mockResolvedValueOnce({ rows: [] });
-        const result = await fraudService.blockTarget('account', '1234567890', 'Suspicious activity');
-        expect(result).toBe(true);
-        expect(db.query).toHaveBeenCalledWith(expect.stringContaining('BlacklistedAccounts'), expect.any(Array));
+    test('enforces the per-reporter report cap across workers using PostgreSQL', async () => {
+        const client = makeClient();
+        client.query.mockImplementation(async (sql) => (
+            String(sql).includes('SELECT COUNT(*)::integer AS request_count')
+                ? { rowCount: 1, rows: [{ request_count: 10 }] }
+                : { rowCount: 1, rows: [{ id: 1 }] }
+        ));
+
+        await expect(fraudService.blockTarget('merchant', 'Scammy Store', 'Reported fraud', 10, false))
+            .rejects.toMatchObject({ code: 'TARGET_REPORT_RATE_LIMIT' });
+
+        expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+        expect(client.query.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO FraudTargetReports'))).toBe(false);
+        expect(client.release).toHaveBeenCalled();
     });
 
-    test('throws when the insert fails', async () => {
-        db.query.mockRejectedValueOnce(new Error('constraint violation'));
-        await expect(fraudService.blockTarget('merchant', 'X', 'reason')).rejects.toThrow('constraint violation');
+    test('a privileged report applies a global block', async () => {
+        const client = makeClient();
+        const result = await fraudService.blockTarget('account', '1234567890', 'Confirmed fraud', 2, true);
+        expect(result.status).toBe('CONFIRMED');
+        expect(client.query.mock.calls.some(([sql]) => String(sql).includes('FraudTargetReportAttempts'))).toBe(false);
+        expect(client.query.mock.calls.some(([sql]) => String(sql).includes('BlacklistedAccounts'))).toBe(true);
+    });
+
+    test('rolls back and releases the client when persistence fails', async () => {
+        const client = makeClient();
+        client.query
+            .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 1 }] })
+            .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+            .mockResolvedValueOnce({ rowCount: 1, rows: [{ request_count: 0 }] })
+            .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 1 }] })
+            .mockRejectedValueOnce(new Error('constraint violation'));
+        await expect(fraudService.blockTarget('merchant', 'X', 'reason', 10, false)).rejects.toThrow('constraint violation');
+        expect(client.query).toHaveBeenLastCalledWith('ROLLBACK');
+        expect(client.release).toHaveBeenCalled();
     });
 });
 

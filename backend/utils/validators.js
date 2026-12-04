@@ -125,8 +125,8 @@ const validators = {
       errors.push('Amount exceeds maximum limit ($10M)');
     }
 
-    if (data.currency && typeof data.currency !== 'string') {
-      errors.push('Currency must be a string');
+    if (data.currency && (typeof data.currency !== 'string' || !/^[A-Za-z]{3}$/.test(data.currency))) {
+      errors.push('currency must be a 3-letter currency code');
     }
 
     if (!data.merchant_name && !data.merchant_name) {

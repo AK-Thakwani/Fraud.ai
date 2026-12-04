@@ -15,6 +15,9 @@ export function SettingsPage() {
           <p className="text-sm text-on-surface-variant font-label tracking-wide uppercase">
             Configure system parameters and detection thresholds
           </p>
+          <p className="text-xs text-amber-300 mt-3">
+            Demonstration UI only: these controls are not connected to backend configuration or live model switches.
+          </p>
         </div>
       </header>
 
@@ -80,8 +83,8 @@ export function SettingsPage() {
                   <div className="flex items-center gap-4">
                     <span className="material-symbols-outlined text-emerald-400">check_circle</span>
                     <div>
-                      <h4 className="font-bold text-sm text-on-surface">LightGBM Primary Engine</h4>
-                      <p className="text-xs text-on-surface-variant mt-0.5">V4.2 • Updated 2 days ago</p>
+                      <h4 className="font-bold text-sm text-on-surface">XGBoost + Isolation Forest</h4>
+                      <p className="text-xs text-on-surface-variant mt-0.5">Prototype scorer • validation pending</p>
                     </div>
                   </div>
                   <div className="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in">
@@ -94,8 +97,8 @@ export function SettingsPage() {
                   <div className="flex items-center gap-4">
                     <span className="material-symbols-outlined text-emerald-400">check_circle</span>
                     <div>
-                      <h4 className="font-bold text-sm text-on-surface">XGBoost Ensemble Backup</h4>
-                      <p className="text-xs text-on-surface-variant mt-0.5">V3.8 • Secondary Validation</p>
+                      <h4 className="font-bold text-sm text-on-surface">Mule / URL / Message Models</h4>
+                      <p className="text-xs text-on-surface-variant mt-0.5">Prototype models • calibration pending</p>
                     </div>
                   </div>
                   <div className="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in">
@@ -128,7 +131,7 @@ export function SettingsPage() {
                 <span className="material-symbols-outlined">shield</span> AI Auto-Block
               </h3>
               <p className="text-sm text-on-surface-variant mb-6 relative z-10 leading-relaxed">
-                Automatically block IP addresses and devices that exhibit 99%+ fraud probability within a 5-minute window.
+                No live auto-block policy is configured here. Prototype thresholds are uncalibrated score-index cutoffs, not probability guarantees.
               </p>
               <button className="w-full bg-primary/20 hover:bg-primary/30 text-primary border border-primary/50 py-3 rounded-lg text-sm font-bold tracking-wide transition-all border-dashed backdrop-blur-sm relative z-10">
                 Configure Policy

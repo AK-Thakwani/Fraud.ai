@@ -16,6 +16,7 @@ const {
   registerLimiter,
   otpVerifyLimiter,
   forgotPasswordLimiter,
+  resetPasswordLimiter,
   changePasswordLimiter
 } = require('../middleware/rateLimiter');
 
@@ -42,12 +43,12 @@ router.post('/verify-otp', otpVerifyLimiter, asyncHandler(verifyPasswordOTP));
 // @route   POST api/auth/reset-password-otp
 // @desc    Reset password with OTP verification token
 // @access  Public
-router.post('/reset-password-otp', asyncHandler(resetPasswordWithOTP));
+router.post('/reset-password-otp', resetPasswordLimiter, asyncHandler(resetPasswordWithOTP));
 
 // @route   POST api/auth/reset-password
 // @desc    Reset password with token (legacy)
 // @access  Public
-router.post('/reset-password', asyncHandler(resetPassword));
+router.post('/reset-password', resetPasswordLimiter, asyncHandler(resetPassword));
 
 // @route   PUT api/auth/change-password
 // @desc    Change password (authenticated)

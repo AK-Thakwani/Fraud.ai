@@ -2,10 +2,6 @@ import React from 'react';
 
 const TransactionRow = React.memo(({ t, i, expandedRow, setExpandedRow, getRiskBg, getRiskColor, getRiskLabel, handleDeleteTransaction, setSelectedReportTxn, setIsReportModalOpen, setChatContext }) => {
   const isExpanded = expandedRow === (t.id || i);
-  // Latency is simulated to show 'Live Engine' processing time
-  const latency = React.useMemo(() => (Math.random() * 36 + 12).toFixed(0), [t.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Confidence is high when risk is very high or very low
-  const confidence = React.useMemo(() => (Math.abs((t.riskScore || 0) - 0.5) * 2 * 100).toFixed(0), [t.riskScore]);
   
   return (
     <>
@@ -17,28 +13,16 @@ const TransactionRow = React.memo(({ t, i, expandedRow, setExpandedRow, getRiskB
         <td className="px-6 py-5">
           <div className="flex items-center gap-2">
             <div className="text-xs font-bold text-on-surface">{t.merchant_name || t.merchant}</div>
-            {['Amazon', 'Apple', 'Google', 'Netflix', 'Spotify', 'Microsoft', 'Starbucks', 'Uber', 'Walmart', 'Target'].some(m => (t.merchant_name || '').includes(m)) && (
-              <span className="material-symbols-outlined text-[14px] text-primary fill-1" title="Verified Merchant">verified</span>
-            )}
           </div>
           <div className="text-[10px] text-slate-500">{t.category || 'Retail'} / {new Date(t.created_at || t.createdAt).toLocaleDateString()}</div>
         </td>
         <td className="px-6 py-5 text-xs font-bold text-on-surface">${parseFloat(t.amount).toFixed(2)}</td>
-        <td className="px-6 py-5 text-xs font-mono text-primary-fixed">{latency}ms</td>
-        <td className="px-6 py-5">
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-xs text-on-surface">{confidence}%</span>
-            <div className="w-12 h-1 bg-slate-800 rounded-full overflow-hidden">
-                <div className="h-full bg-primary" style={{ width: `${confidence}%` }}></div>
-            </div>
-          </div>
-        </td>
         <td className="px-6 py-5">
           <div className="w-20 h-1.5 bg-slate-800 rounded-full overflow-hidden">
             <div className={`h-full ${getRiskBg(t.riskScore)}`} style={{ width: `${Math.max(5, (t.riskScore || 0) * 100)}%` }}></div>
           </div>
           <span className={`text-[9px] ${getRiskColor(t.riskScore)} mt-1 block font-bold`}>
-            {((t.riskScore || 0) * 100).toFixed(0)}% RISK
+            {((t.riskScore || 0) * 100).toFixed(0)}% RISK INDEX
           </span>
         </td>
         <td className="px-6 py-5 text-right font-headline">
@@ -62,7 +46,7 @@ const TransactionRow = React.memo(({ t, i, expandedRow, setExpandedRow, getRiskB
       </tr>
       {isExpanded && (
         <tr className="bg-slate-900/50">
-          <td colSpan={8} className="px-8 py-5">
+          <td colSpan={6} className="px-8 py-5">
             <div className="flex items-start gap-6">
                 <div className="flex-1">
                   <div className="flex justify-between items-center mb-4">
@@ -86,20 +70,32 @@ const TransactionRow = React.memo(({ t, i, expandedRow, setExpandedRow, getRiskB
                   </div>
                   {t.riskFactors && Array.isArray(t.riskFactors) && t.riskFactors.length > 0 ? (
                     <div className="space-y-2">
-                      {t.riskFactors.map((f, fi) => (
-                        <div key={fi} className="flex items-center gap-3">
-                          <span className="text-[10px] text-slate-400 w-40 truncate">{f.feature}</span>
-                          <div className="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${f.impact > 0 ? 'bg-error/70' : 'bg-primary/70'}`}
-                              style={{ width: `${Math.min(100, Math.abs(f.impact) * 200)}%` }}
-                            />
+                      {t.riskFactors.map((f, fi) => {
+                        const isLogOdds = f.impactUnit === 'log_odds';
+                        const maxLogOdds = isLogOdds
+                          ? Math.max(...t.riskFactors.map((factor) => Math.abs(factor.impact || 0)), 0.001)
+                          : 1;
+                        const width = isLogOdds
+                          ? (Math.abs(f.impact || 0) / maxLogOdds) * 100
+                          : Math.min(100, Math.abs(f.impact || 0) * 200);
+
+                        return (
+                          <div key={fi} className="flex items-center gap-3">
+                            <span className="text-[10px] text-slate-400 w-40 truncate">{f.feature}</span>
+                            <div className="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${f.impact > 0 ? 'bg-error/70' : 'bg-primary/70'}`}
+                                style={{ width: `${width}%` }}
+                              />
+                            </div>
+                            <span className={`text-[9px] font-mono ${f.impact > 0 ? 'text-error' : 'text-primary'}`}>
+                              {isLogOdds
+                                ? `${f.impact > 0 ? '+' : ''}${Number(f.impact || 0).toFixed(2)} log-odds`
+                                : (f.impact > 0 ? '▲ Higher contribution' : '▼ Lower contribution')}
+                            </span>
                           </div>
-                          <span className={`text-[9px] font-mono ${f.impact > 0 ? 'text-error' : 'text-primary'}`}>
-                            {f.impact > 0 ? '▲ Risk' : '▼ Safe'}
-                          </span>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
                     <div className="bg-slate-800/50 p-3 rounded border border-slate-700">
@@ -183,9 +179,7 @@ const TransactionTable = ({
                 <th className="px-6 py-4 font-semibold">Transaction ID</th>
                 <th className="px-6 py-4 font-semibold">Merchant Details</th>
                 <th className="px-6 py-4 font-semibold">Amount</th>
-                <th className="px-6 py-4 font-semibold">Latency</th>
-                <th className="px-6 py-4 font-semibold">Confidence</th>
-                <th className="px-6 py-4 font-semibold">Risk Score</th>
+                <th className="px-6 py-4 font-semibold">Risk Index</th>
                 <th className="px-6 py-4 font-semibold text-right">Threat Level</th>
                 <th className="px-6 py-4 font-semibold text-right"></th>
               </tr>

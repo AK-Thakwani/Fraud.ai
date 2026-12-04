@@ -6,8 +6,9 @@ import pandas as pd
 import numpy as np
 import re
 import time
+import hmac
+import logging
 from urllib.parse import urlparse
-from datetime import datetime
 from flask import Flask, request, jsonify, g
 from flask_cors import CORS
 
@@ -16,12 +17,37 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 from fraud_ml_core import (  # noqa: E402
     BLOCK_THRESHOLD,
+    FEATURE_NAMES as CORE_FEATURE_NAMES,
     REVIEW_THRESHOLD,
     compute_ensemble_score,
     extract_transaction_features,
     normalize_iso_score as core_normalize_iso_score,
     recommendation_for,
 )
+from request_validation import (
+    MAX_BATCH_SIZE,
+    RequestValidationError,
+    is_known_brand_domain,
+    validate_bind_config,
+    validate_message,
+    validate_transaction_record,
+    validate_url,
+)
+from model_artifacts import (
+    MODEL_FILENAME,
+    URL_FEATURE_NAMES,
+    load_native_fraud_model,
+    load_native_xgboost_model,
+)
+
+logger = logging.getLogger(__name__)
+
+
+AI_ENGINE_HOST = os.environ.get("AI_ENGINE_HOST", "127.0.0.1")
+try:
+    validate_bind_config(AI_ENGINE_HOST, os.environ.get("INTERNAL_API_KEY"))
+except ValueError as exc:
+    raise RuntimeError(str(exc)) from exc
 
 # 1. Feature Extraction (Must match train_model.py)
 def having_ip_address(url):
@@ -90,6 +116,7 @@ REQUEST_LATENCIES = []
 TOTAL_PROCESSED = 0
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
 _allowed_origins = [
     origin.strip()
     for origin in os.environ.get(
@@ -104,8 +131,13 @@ CORS(app, origins=_allowed_origins)
 @app.before_request
 def start_timer():
     expected_key = os.environ.get("INTERNAL_API_KEY")
-    if expected_key and request.path != "/health":
-        if request.headers.get("X-Internal-API-Key") != expected_key:
+    production_without_key = (
+        not expected_key
+        and (os.environ.get("APP_ENV") or os.environ.get("NODE_ENV") or "development").lower() == "production"
+    )
+    if request.path != "/health" and (expected_key or production_without_key):
+        supplied_key = request.headers.get("X-Internal-API-Key", "")
+        if not expected_key or not hmac.compare_digest(supplied_key, expected_key):
             return jsonify({"error": "Unauthorized internal service request"}), 401
     g.start_time = time.time()
 
@@ -117,6 +149,11 @@ def log_latency(response):
         if len(REQUEST_LATENCIES) > 100:
             REQUEST_LATENCIES.pop(0)
     return response
+
+
+@app.errorhandler(413)
+def request_too_large(_error):
+    return jsonify({"error": "Request body exceeds the 1 MiB limit."}), 413
 
 # Global model variables
 MODEL = None
@@ -142,8 +179,9 @@ BRAND_TOKENS = (
     "instagram", "facebook", "whatsapp", "chase", "wellsfargo", "ebay",
 )
 SUSPICIOUS_HOST_WORDS = ("login", "verify", "gift", "free", "secure", "update", "account", "bonus", "winner")
-
-# Ensemble weights (documented architecture: XGBoost 70% + Isolation Forest 30%)
+URL_FEATURE_ORDER = [
+    *URL_FEATURE_NAMES,
+]
 
 # FIX (shared threshold): both /score and simulate_score() now agree with
 # the Node.js fraudService.js threshold (fraudProbability > 0.7 => is_fraud).
@@ -162,10 +200,18 @@ def load_models():
     # 1. Load Fraud Model
     try:
         standard_path = os.path.join(model_dir, 'fraud_model.joblib')
+        native_path = os.path.join(model_dir, MODEL_FILENAME)
 
-        if os.path.exists(standard_path):
+        if os.path.exists(native_path):
+            MODEL = load_native_fraud_model(model_dir)
+            print("NATIVE PRODUCTION MODEL Loaded.")
+        elif os.path.exists(standard_path):
+            logger.warning(
+                "Loading legacy fraud_model.joblib; export it with "
+                "python export_fraud_model.py to use the native artifact."
+            )
             MODEL = joblib.load(standard_path)
-            print("PRODUCTION MODEL Loaded.")
+            print("LEGACY PRODUCTION MODEL Loaded.")
             
         feature_names_path = os.path.join(model_dir, 'feature_names.joblib')
         if os.path.exists(feature_names_path):
@@ -176,9 +222,19 @@ def load_models():
     # 2. Load URL Phishing Model
     try:
         url_model_path = os.path.join(model_dir, 'url_phishing_model.joblib')
-        if os.path.exists(url_model_path):
+        native_url_model_path = os.path.join(model_dir, 'url_phishing_model.json')
+        if os.path.exists(native_url_model_path):
+            URL_MODEL = load_native_xgboost_model(
+                model_dir,
+                "url_phishing_model",
+                expected_feature_names=URL_FEATURE_ORDER,
+                expected_class_labels=(0, 1, 2, 3),
+            )
+            print("NATIVE URL PHISHING MODEL Loaded.")
+        elif os.path.exists(url_model_path):
+            logger.warning("Loading legacy url_phishing_model.joblib; use the native JSON artifact.")
             URL_MODEL = joblib.load(url_model_path)
-            print("URL PHISHING MODEL Loaded.")
+            print("LEGACY URL PHISHING MODEL Loaded.")
     except Exception as e:
         print(f"Error loading URL model: {e}")
 
@@ -187,11 +243,21 @@ def load_models():
         msg_model_path = os.path.join(model_dir, 'message_model.joblib')
         tfidf_path = os.path.join(model_dir, 'tfidf_vectorizer.joblib')
         
-        if os.path.exists(msg_model_path) and os.path.exists(tfidf_path):
+        native_msg_model_path = os.path.join(model_dir, 'message_model.json')
+        if os.path.exists(tfidf_path):
             global MESSAGE_MODEL, TFIDF_VECTORIZER
-            MESSAGE_MODEL = joblib.load(msg_model_path)
             TFIDF_VECTORIZER = joblib.load(tfidf_path)
-            print("MESSAGE SCANNER MODEL Loaded.")
+            if os.path.exists(native_msg_model_path):
+                MESSAGE_MODEL = load_native_xgboost_model(
+                    model_dir,
+                    "message_model",
+                    expected_feature_count=len(TFIDF_VECTORIZER.vocabulary_),
+                )
+                print("NATIVE MESSAGE SCANNER MODEL Loaded.")
+            elif os.path.exists(msg_model_path):
+                logger.warning("Loading legacy message_model.joblib; use the native JSON artifact.")
+                MESSAGE_MODEL = joblib.load(msg_model_path)
+                print("LEGACY MESSAGE SCANNER MODEL Loaded.")
     except Exception as e:
         print(f"Error loading Message model: {e}")
 
@@ -267,21 +333,137 @@ def normalize_iso_score(raw_score):
 def active_decision_thresholds():
     """Return aligned 0.5/0.7 thresholds unless dynamic thresholds are explicitly enabled."""
     if os.environ.get("USE_DYNAMIC_THRESHOLDS", "").lower() == "true":
-        trained = trained_setting("dynamic_thresholds") or trained_setting("decision_thresholds")
-        if trained:
-            return {"review": float(trained["review"]), "block": float(trained["block"])}
+        trained = trained_setting("dynamic_thresholds")
+        if not isinstance(trained, dict):
+            raise RuntimeError("Dynamic thresholds are enabled but trained thresholds are missing.")
+        try:
+            thresholds = {
+                "review": float(trained["review"]),
+                "block": float(trained["block"]),
+            }
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RuntimeError("Trained decision thresholds are invalid.") from exc
+        if (
+            not all(np.isfinite(value) and 0 <= value <= 1 for value in thresholds.values())
+            or thresholds["review"] >= thresholds["block"]
+        ):
+            raise RuntimeError("Trained thresholds must satisfy 0 <= review < block <= 1.")
+        return thresholds
     return {"review": REVIEW_THRESHOLD, "block": BLOCK_THRESHOLD}
 
 
-def require_scoring_artifacts():
-    if not MODEL or not FEATURE_NAMES or not EVAL_METRICS:
-        return "Trained fraud-model artifacts are incomplete. Run train.py before scoring."
-    weights = trained_setting("ensemble_weights")
-    if not weights:
-        return "Model metadata is missing. Run train.py before scoring."
-    if weights.get("isolation_forest", 0) > 0 and (ISO_FOREST is None or not ISO_SCORE_RANGE):
-        return "Isolation Forest artifacts are missing. Run train.py before scoring."
+def validate_serving_metadata():
+    limits = trained_setting("feature_limits") or {}
+    if not isinstance(limits, dict):
+        return "Feature-limit metadata is invalid."
+    for name, bound in limits.items():
+        if name not in FEATURE_NAMES or not isinstance(bound, dict):
+            return "Feature-limit metadata does not match the serving feature contract."
+        try:
+            minimum = float(bound["min"])
+            maximum = float(bound["max"])
+        except (KeyError, TypeError, ValueError):
+            return f"Feature-limit metadata for {name} is invalid."
+        if not np.isfinite(minimum) or not np.isfinite(maximum) or maximum < minimum:
+            return f"Feature-limit metadata for {name} is invalid."
+
+    adjustments = trained_setting("serving_adjustments") or {}
+    if not isinstance(adjustments, dict):
+        return "Serving-adjustment metadata is invalid."
+    for name, rule in adjustments.items():
+        if not isinstance(rule, dict):
+            return f"Serving-adjustment metadata for {name} is invalid."
+        try:
+            if name == "location_change":
+                values = [float(rule["when_true"])]
+            elif name == "user_failed_attempts":
+                values = [float(rule["per_event"]), float(rule["cap"])]
+            else:
+                return f"Unsupported serving adjustment: {name}."
+        except (KeyError, TypeError, ValueError):
+            return f"Serving-adjustment metadata for {name} is invalid."
+        if not all(np.isfinite(value) and 0 <= value <= 1 for value in values):
+            return f"Serving-adjustment metadata for {name} is invalid."
     return None
+
+
+def require_scoring_artifacts():
+    if MODEL is None or FEATURE_NAMES is None or not isinstance(EVAL_METRICS, dict):
+        return "Trained fraud-model artifacts are incomplete. Run train.py before scoring."
+    if list(FEATURE_NAMES) != list(CORE_FEATURE_NAMES):
+        return "Fraud-model feature metadata does not match the serving feature contract."
+    if list(getattr(MODEL, "classes_", [])) != [0, 1]:
+        return "Fraud model must expose class labels [0, 1]."
+    model_features = getattr(MODEL, "n_features_in_", len(FEATURE_NAMES))
+    if model_features != len(FEATURE_NAMES):
+        return "Fraud model feature count does not match the serving feature contract."
+    if not callable(getattr(MODEL, "get_booster", None)) or not callable(
+        getattr(MODEL, "predict_proba", None)
+    ):
+        return "Fraud model artifact does not support the expected XGBoost scoring interface."
+    weights = trained_setting("ensemble_weights")
+    if not isinstance(weights, dict):
+        return "Model metadata is missing. Run train.py before scoring."
+    try:
+        xgb_weight = float(weights["xgboost"])
+        iso_weight = float(weights.get("isolation_forest", 0))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return "Model ensemble weights are invalid. Run train.py before scoring."
+    if (
+        not np.isfinite(xgb_weight)
+        or not np.isfinite(iso_weight)
+        or xgb_weight < 0
+        or iso_weight < 0
+        or not np.isclose(xgb_weight + iso_weight, 1.0)
+    ):
+        return "Model ensemble weights must be non-negative and sum to 1."
+    if iso_weight > 0 and (
+        ISO_FOREST is None
+        or not callable(getattr(ISO_FOREST, "score_samples", None))
+        or not ISO_SCORE_RANGE
+    ):
+        return "Isolation Forest artifacts are missing. Run train.py before scoring."
+    if iso_weight > 0 and getattr(ISO_FOREST, "n_features_in_", len(FEATURE_NAMES)) != len(FEATURE_NAMES):
+        return "Isolation Forest feature count does not match the serving feature contract."
+    if iso_weight > 0 and getattr(ISO_FOREST, "feature_names_in_", FEATURE_NAMES) is not None:
+        if list(ISO_FOREST.feature_names_in_) != list(FEATURE_NAMES):
+            return "Isolation Forest feature order does not match the serving feature contract."
+    if iso_weight > 0:
+        try:
+            score_min = float(ISO_SCORE_RANGE["min"])
+            score_max = float(ISO_SCORE_RANGE["max"])
+        except (KeyError, TypeError, ValueError):
+            return "Isolation Forest score-range metadata is invalid."
+        if not np.isfinite(score_min) or not np.isfinite(score_max) or score_max <= score_min:
+            return "Isolation Forest score-range metadata is invalid."
+    try:
+        active_decision_thresholds()
+    except RuntimeError as exc:
+        return str(exc)
+    return validate_serving_metadata()
+
+
+def url_model_ready():
+    feature_names = getattr(URL_MODEL, "feature_names_in_", None)
+    return (
+        URL_MODEL is not None
+        and callable(getattr(URL_MODEL, "predict_proba", None))
+        and list(getattr(URL_MODEL, "classes_", [])) == [0, 1, 2, 3]
+        and getattr(URL_MODEL, "n_features_in_", len(URL_FEATURE_ORDER)) == len(URL_FEATURE_ORDER)
+        and (feature_names is None or list(feature_names) == URL_FEATURE_ORDER)
+    )
+
+
+def message_model_ready():
+    return (
+        MESSAGE_MODEL is not None
+        and callable(getattr(MESSAGE_MODEL, "predict_proba", None))
+        and TFIDF_VECTORIZER is not None
+        and callable(getattr(TFIDF_VECTORIZER, "transform", None))
+        and list(getattr(MESSAGE_MODEL, "classes_", [])) == [0, 1]
+        and getattr(MESSAGE_MODEL, "n_features_in_", len(getattr(TFIDF_VECTORIZER, "vocabulary_", {})))
+        == len(getattr(TFIDF_VECTORIZER, "vocabulary_", {}))
+    )
 
 
 def transaction_features(data):
@@ -383,6 +565,7 @@ def score_transactions(records):
     # These rules can lift a case into review. They do not create a block on their own.
     block_at = float(thresholds["block"])
     final_prob = np.where(blended < block_at, np.minimum(final_prob, block_at - 1e-4), final_prob)
+    adjustment_deltas = final_prob - blended
     contributions = contribution_rows(model_frame)
 
     results = []
@@ -391,7 +574,7 @@ def score_transactions(records):
         messages = list(adjustment_notes[index])
         for feature_index, feature_name in enumerate(FEATURE_NAMES):
             impact = float(contributions[index, feature_index])
-            value = float(raw.iloc[index][feature_name])
+            value = float(model_frame.iloc[index][feature_name])
             reason = reason_for(feature_name, value, impact)
             if reason:
                 messages.append(reason)
@@ -400,6 +583,8 @@ def score_transactions(records):
                     "feature": FEATURE_LABELS.get(feature_name, feature_name),
                     "value": value,
                     "impact": impact,
+                    "impactUnit": "log_odds",
+                    "source": "xgboost_tree_shap",
                 })
         factors.sort(key=lambda item: abs(item["impact"]), reverse=True)
         probability = float(final_prob[index])
@@ -419,6 +604,16 @@ def score_transactions(records):
                 "isolation_forest_active": bool(use_iso),
             },
             "riskFactors": factors[:6],
+            "riskFactorSemantics": {
+                "source": "xgboost_tree_shap",
+                "scope": "xgboost_component_only",
+                "impactUnit": "log_odds",
+                "note": "These contributions explain the XGBoost component, not the full ensemble risk score.",
+            },
+            "servingAdjustments": {
+                "probabilityDelta": float(adjustment_deltas[index]),
+                "notes": adjustment_notes[index],
+            },
         })
     return results
 
@@ -427,17 +622,22 @@ def score_transactions(records):
 def score():
     """Predict fraud probability and the reasons behind it."""
     global TOTAL_PROCESSED
-    TOTAL_PROCESSED += 1
     try:
+        if not request.is_json:
+            return jsonify({"error": "Content-Type must be application/json."}), 400
+        record = request.get_json(silent=True)
+        validate_transaction_record(record)
         missing = require_scoring_artifacts()
         if missing:
             return jsonify({"error": missing}), 503
-        if not request.json:
-            return jsonify({"error": "JSON body is required."}), 400
-        return jsonify(score_transactions([request.json])[0])
+        result = score_transactions([record])[0]
+        TOTAL_PROCESSED += 1
+        return jsonify(result)
+    except RequestValidationError as e:
+        return jsonify({"error": str(e)}), 400
     except Exception as e:
-        print(f"Error during scoring: {e}")
-        return jsonify({"error": str(e)}), 500
+        logger.exception("Error during transaction scoring")
+        return jsonify({"error": "Transaction scoring failed."}), 500
 
 
 @app.route('/score/batch', methods=['POST'])
@@ -445,44 +645,50 @@ def score_batch():
     """Score many transactions in one model call."""
     global TOTAL_PROCESSED
     try:
+        if not request.is_json:
+            return jsonify({"error": "Content-Type must be application/json."}), 400
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            raise RequestValidationError("Request body must be a JSON object.")
+        records = body.get("transactions")
+        if not isinstance(records, list) or not records:
+            raise RequestValidationError("transactions must be a non-empty list.")
+        if len(records) > MAX_BATCH_SIZE:
+            raise RequestValidationError(
+                f"transactions must contain at most {MAX_BATCH_SIZE} records."
+            )
+        for record in records:
+            validate_transaction_record(record)
         missing = require_scoring_artifacts()
         if missing:
             return jsonify({"error": missing}), 503
-        records = (request.json or {}).get("transactions") or []
-        if not isinstance(records, list) or not records:
-            return jsonify({"error": "transactions must be a non-empty list."}), 400
-        TOTAL_PROCESSED += len(records)
         results = score_transactions(records)
+        TOTAL_PROCESSED += len(records)
         return jsonify({"count": len(results), "results": results})
+    except RequestValidationError as e:
+        return jsonify({"error": str(e)}), 400
     except Exception as e:
-        print(f"Error during batch scoring: {e}")
-        return jsonify({"error": str(e)}), 500
+        logger.exception("Error during batch transaction scoring")
+        return jsonify({"error": "Batch transaction scoring failed."}), 500
 
 def hostname_of(url):
     raw = url if "://" in str(url) else f"http://{url}"
     host = (urlparse(raw).hostname or "").lower()
-    return host[4:] if host.startswith("www.") else host
-
-
-def registered_domain(url):
-    labels = hostname_of(url).split(".")
-    if len(labels) < 2:
+    if host.startswith("www."):
+        host = host[4:]
+    try:
+        return host.encode("idna").decode("ascii").rstrip(".")
+    except UnicodeError:
         return ""
-    return ".".join(labels[-2:])
 
 
 def impersonated_brand(url):
     host = hostname_of(url)
-    labels = host.split(".")
-    if len(labels) < 2:
+    if not host:
         return None
-    registered = ".".join(labels[-2:])
-    if registered in KNOWN_BRAND_DOMAINS:
+    if is_known_brand_domain(host, KNOWN_BRAND_DOMAINS):
         return None
-    prefix = host[: -len(registered)].strip(".")
-    tokens = {
-        part for part in re.split(r"[^a-z0-9]+", f"{prefix} {registered.split('.')[0]}") if part
-    }
+    tokens = {part for part in re.split(r"[^a-z0-9]+", host) if part}
     for brand in BRAND_TOKENS:
         if brand in tokens:
             return brand
@@ -493,12 +699,14 @@ def impersonated_brand(url):
 def scan_url():
     """Analyze URL risk using the trained XGBoost model"""
     try:
-        data = request.json
-        url = data.get('url', '')
-        if not url:
-            return jsonify({"error": "No URL provided"}), 400
+        if not request.is_json:
+            return jsonify({"error": "Content-Type must be application/json."}), 400
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            raise RequestValidationError("Request body must be a JSON object.")
+        url = validate_url(data.get("url"))
 
-        if not URL_MODEL:
+        if not url_model_ready():
             return jsonify({"error": "URL model is unavailable. Retrain the URL model before scanning."}), 503
 
         # 1. Normalize and Extract features
@@ -506,18 +714,15 @@ def scan_url():
             u = str(u).lower()
             # Strip scheme and www.
             u = re.sub(r'^https?://', '', u)
-            u = u.replace('www.', '')
+            u = re.sub(r'^www\.', '', u)
             return u
             
         url_normalized = normalize_url(url)
         features = extract_url_features(url_normalized)
         
         # 2. Prepare input vector (Must match train_model.py order)
-        feature_order = ['url_len', '@', '?', '-', '=', '.', '#', '%', '+', '$', '!', '*', ',', 
-                         'digits', 'letters', 'Shortining_Service', 'having_ip_address']
-        
-        feature_vector = [features.get(f, 0) for f in feature_order]
-        X = pd.DataFrame([feature_vector], columns=feature_order)
+        feature_vector = [features.get(f, 0) for f in URL_FEATURE_ORDER]
+        X = pd.DataFrame([feature_vector], columns=URL_FEATURE_ORDER)
 
         # 3. Predict
         probs = URL_MODEL.predict_proba(X)[0]
@@ -549,10 +754,6 @@ def scan_url():
         if features['having_ip_address'] == 1:
             report.append("URL contains raw IP address")
 
-        if registered_domain(url) in KNOWN_BRAND_DOMAINS and features['having_ip_address'] == 0:
-            category = "benign"
-            recommendation = "SAFE"
-            risk_score = min(risk_score, 0.35)
         brand = impersonated_brand(url)
         host = hostname_of(url)
         suspicious_words = [word for word in SUSPICIOUS_HOST_WORDS if word in host]
@@ -574,12 +775,17 @@ def scan_url():
             "category": category,
             "recommendation": recommendation,
             "details": report,
-            "probabilities": {categories[i]: float(probs[i]) for i in range(4)}
+            "probabilities": {
+                categories[int(label)]: float(probs[i])
+                for i, label in enumerate(URL_MODEL.classes_)
+            }
         })
 
+    except RequestValidationError as e:
+        return jsonify({"error": str(e)}), 400
     except Exception as e:
-        print(f"❌ Error during URL scan: {e}")
-        return jsonify({"error": str(e)}), 500
+        logger.exception("Error during URL scan")
+        return jsonify({"error": "URL scanning failed."}), 500
 
 def clean_text(text):
     text = str(text).lower()
@@ -590,13 +796,14 @@ def clean_text(text):
 def scan_message():
     """Analyze raw text messages for spam/phishing signatures"""
     try:
-        data = request.json
-        if not data or 'message' not in data:
-            return jsonify({"error": "Missing 'message' field"}), 400
-            
-        message_text = data['message']
+        if not request.is_json:
+            return jsonify({"error": "Content-Type must be application/json."}), 400
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or "message" not in data:
+            raise RequestValidationError("Request body must include a message field.")
+        message_text = validate_message(data["message"])
         
-        if MESSAGE_MODEL is None or TFIDF_VECTORIZER is None:
+        if not message_model_ready():
             return jsonify({"error": "Message model is unavailable. Retrain the message model before scanning."}), 503
 
         # 1. Clean and Vectorize
@@ -605,7 +812,8 @@ def scan_message():
         
         # 2. Predict
         probs = MESSAGE_MODEL.predict_proba(vectorized)[0]
-        spam_prob = float(probs[1]) # Probability of being class 1 (Spam)
+        spam_index = list(MESSAGE_MODEL.classes_).index(1)
+        spam_prob = float(probs[spam_index])
         
         # 0.35 was selected on the held-out SMS split. It keeps precision at
         # 0.961 and raises recall from 0.785 to 0.832 versus argmax at 0.50.
@@ -630,14 +838,23 @@ def scan_message():
             "details": details
         })
         
+    except RequestValidationError as e:
+        return jsonify({"error": str(e)}), 400
     except Exception as e:
-        print(f"Error in Message scan: {e}")
-        return jsonify({"error": str(e), "recommendation": "UNCERTAIN"}), 500
+        logger.exception("Error during message scan")
+        return jsonify({"error": "Message scanning failed.", "recommendation": "UNCERTAIN"}), 500
 
 @app.route('/metrics', methods=['GET'])
 def metrics():
     """Return model performance metrics"""
+    missing = require_scoring_artifacts()
+    if missing:
+        return jsonify({"error": missing}), 503
     avg_latency = sum(REQUEST_LATENCIES) / len(REQUEST_LATENCIES) if REQUEST_LATENCIES else None
+    ensemble_weights = trained_setting("ensemble_weights")
+    active_models = ["XGBoost"]
+    if float(ensemble_weights.get("isolation_forest", 0)) > 0:
+        active_models.append("Isolation Forest")
     
     # Simulate feature importance if not available from model
     if not EVAL_METRICS:
@@ -651,7 +868,7 @@ def metrics():
             "version": EVAL_METRICS.get("model_version", "unknown"),
             "features": len(FEATURE_NAMES) if FEATURE_NAMES else 0,
             "threshold": active_decision_thresholds()["block"],
-            "active_models": []
+            "active_models": active_models,
         },
         "performance": {
             "accuracy": EVAL_METRICS.get("ensemble", {}).get("accuracy"),
@@ -680,13 +897,22 @@ def metrics():
 
 @app.route('/health', methods=['GET'])
 def health():
+    fraud_ready = require_scoring_artifacts() is None
+    capabilities = {
+        "transaction_scoring": fraud_ready,
+        "url_scanning": url_model_ready(),
+        "message_scanning": message_model_ready(),
+    }
+    all_ready = all(capabilities.values())
     return jsonify({
-        "status": "ok",
-        "fraud_model_loaded": MODEL is not None,
-        "url_model_loaded": URL_MODEL is not None,
-        "message_model_loaded": MESSAGE_MODEL is not None,
-        "model_version": EVAL_METRICS.get("model_version") if EVAL_METRICS else None
-    })
+        "status": "ok" if all_ready else ("not_ready" if not fraud_ready else "degraded"),
+        "ready": fraud_ready,
+        "capabilities": capabilities,
+        "fraud_model_loaded": fraud_ready,
+        "url_model_loaded": capabilities["url_scanning"],
+        "message_model_loaded": capabilities["message_scanning"],
+        "model_version": EVAL_METRICS.get("model_version") if EVAL_METRICS else None,
+    }), (200 if fraud_ready else 503)
 
 if __name__ == '__main__':
     # FIX: debug=True on host='0.0.0.0' exposes Flask's interactive
@@ -694,4 +920,4 @@ if __name__ == '__main__':
     # triggered, that debugger allows arbitrary code execution. This is a
     # real security vulnerability for anything reachable outside
     # localhost. Always run with debug=False outside local dev.
-    app.run(debug=False, host=os.environ.get('AI_ENGINE_HOST', '127.0.0.1'), port=5002)
+    app.run(debug=False, host=AI_ENGINE_HOST, port=5002)

@@ -20,15 +20,20 @@ class SocketManager {
   setupEventHandlers() {
     this.io.on('connection', (socket) => {
       logger.info(`📱 User connected: ${socket.id}`);
+      const requireAuthenticatedUser = () => {
+        if (socket.userId) return true;
+        socket.emit('auth:error', { message: 'Authentication required' });
+        return false;
+      };
 
       // ============================================
       // CONNECTION EVENTS
       // ============================================
 
       socket.on('user:authenticate', async (data) => {
-        const { token } = data;
+        const { token } = data || {};
         
-        if (!token) {
+        if (typeof token !== 'string' || token.length === 0) {
           logger.warn(`⚠️ Socket ${socket.id} attempted to authenticate without token`);
           socket.emit('auth:error', { message: 'Authentication token missing' });
           return;
@@ -39,11 +44,14 @@ class SocketManager {
             throw new Error('JWT_SECRET is not configured');
           }
           const jwt = require('jsonwebtoken');
-          const decoded = jwt.verify(token, process.env.JWT_SECRET);
+          const decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
 
           const userId = decoded.user?.id || decoded.id;
-          if (!userId) {
+          if (!['string', 'number'].includes(typeof userId) || String(userId).length === 0) {
             throw new Error('Token missing user identifier');
+          }
+          if (socket.userId && this.userSockets.get(socket.userId) === socket.id) {
+            this.userSockets.delete(socket.userId);
           }
           this.userSockets.set(userId, socket.id);
           socket.userId = userId;
@@ -113,6 +121,11 @@ class SocketManager {
        */
       socket.on('transaction:approve', async (data) => {
         try {
+          if (!requireAuthenticatedUser()) return;
+          if (!data || !/^\d+$/.test(String(data.transactionId))) {
+            socket.emit('error:approval', { message: 'A valid transaction ID is required' });
+            return;
+          }
           await this.handleUserFeedback(data.transactionId, 'APPROVED', socket.userId);
           socket.emit('transaction:confirmed', { transactionId: data.transactionId });
         } catch (err) {
@@ -123,6 +136,11 @@ class SocketManager {
 
       socket.on('transaction:reject', async (data) => {
         try {
+          if (!requireAuthenticatedUser()) return;
+          if (!data || !/^\d+$/.test(String(data.transactionId))) {
+            socket.emit('error:rejection', { message: 'A valid transaction ID is required' });
+            return;
+          }
           await this.handleUserFeedback(data.transactionId, 'REJECTED', socket.userId);
           socket.emit('transaction:denied', { transactionId: data.transactionId });
         } catch (err) {
@@ -139,6 +157,7 @@ class SocketManager {
        * User subscribes to real-time fraud alerts
        */
       socket.on('subscribe:fraudAlerts', () => {
+        if (!requireAuthenticatedUser()) return;
         socket.join(`user:${socket.userId}:alerts`);
         logger.info(`📡 User ${socket.userId} subscribed to fraud alerts`);
         socket.emit('subscription:confirmed', { type: 'fraudAlerts' });
@@ -148,6 +167,7 @@ class SocketManager {
        * User subscribes to transaction updates
        */
       socket.on('subscribe:transactions', () => {
+        if (!requireAuthenticatedUser()) return;
         socket.join(`user:${socket.userId}:transactions`);
         logger.info(`📡 User ${socket.userId} subscribed to transactions`);
         socket.emit('subscription:confirmed', { type: 'transactions' });
@@ -158,7 +178,7 @@ class SocketManager {
       // ============================================
 
       socket.on('disconnect', () => {
-        if (socket.userId) {
+        if (socket.userId && this.userSockets.get(socket.userId) === socket.id) {
           this.userSockets.delete(socket.userId);
         }
         logger.info(`❌ User disconnected: ${socket.id}`);
@@ -288,60 +308,60 @@ class SocketManager {
   }
 
   /**
-   * Handle user feedback (approve/reject)
-   * This data is used to train the ML model
+   * Record a customer's transaction decision as feedback, not as a fraud label.
    */
   async handleUserFeedback(transactionId, decision, userId) {
+    if (!userId || !['APPROVED', 'REJECTED'].includes(decision) || !/^\d+$/.test(String(transactionId))) {
+      throw new Error('Invalid transaction feedback request');
+    }
+
+    const db = require('../config/db');
+    const client = await db.connect();
     try {
-      const db = require('../config/db');
-      
-      // Store as training sample
-      await db.query(
-        `INSERT INTO TrainingData (transaction_id, user_id, user_decision, created_at)
-         VALUES ($1, $2, $3, NOW())
-         ON CONFLICT (transaction_id) DO UPDATE SET user_decision = $3`,
-        [transactionId, userId, decision]
+      await client.query('BEGIN');
+      const transaction = await client.query(
+        `SELECT id FROM Transactions WHERE id = $1 AND user_id = $2
+         AND deleted_at IS NULL FOR UPDATE`,
+        [transactionId, userId]
       );
+      if (transaction.rowCount === 0) {
+        throw new Error('Transaction not found or unauthorized');
+      }
 
-      logger.info(`💾 Training data recorded: TX ${transactionId} - User ${userId} - ${decision}`);
+      const activeHold = await client.query(
+        `SELECT id FROM CoolingOffHolds
+         WHERE transaction_id = $1 AND user_id = $2 AND status = 'PENDING_COOLING_OFF'
+         FOR UPDATE`,
+        [transactionId, userId]
+      );
+      if (activeHold.rowCount > 0) {
+        throw new Error('Resolve the cooling-off hold before submitting transaction feedback');
+      }
 
-      // Update FraudAnalysis table to reflect user decision in UI
-      const isFraud = decision === 'REJECTED';
-      const prob = isFraud ? 0.99 : 0.01;
-      
-      await db.query(
+      // Customer approval or rejection is not independently verified ground truth.
+      await client.query(
         `UPDATE fraudanalysis 
-         SET is_fraud = $1, fraud_probability = $2, explanation = $3
-         WHERE transaction_id = $4`,
-        [isFraud, prob, `User-verified as ${decision === 'REJECTED' ? 'FRAUD' : 'SAFE'}`, transactionId]
+         SET user_feedback = $1, feedback_at = CURRENT_TIMESTAMP
+         WHERE transaction_id = $2
+           AND EXISTS (
+             SELECT 1 FROM Transactions
+             WHERE id = $2 AND user_id = $3 AND deleted_at IS NULL
+           )`,
+        [`Customer marked transaction ${decision.toLowerCase()}`, transactionId, userId]
       );
+      await client.query('COMMIT');
 
-      // Notify user to refresh dashboard/transactions
       this.io.to(`user:${userId}:transactions`).emit('transaction:updated', {
         transactionId,
-        isFraud,
-        riskScore: prob,
-        risk: isFraud ? 'HIGH' : 'VERIFIED'
+        userDecision: decision
       });
-
-      // Check if we should trigger retraining
-      const result = await db.query(
-        'SELECT COUNT(*) as count FROM TrainingData WHERE retrained = false AND created_at > NOW() - INTERVAL \'1 day\''
-      );
-
-      const untrainedCount = parseInt(result.rows[0].count);
-      
-      // Trigger retraining every 100 new labeled samples
-      if (untrainedCount % 100 === 0 && untrainedCount > 0) {
-        logger.info(`🔄 Triggering model retraining (${untrainedCount} new labeled samples)`);
-        
-        // Queue the retraining job
-        const queue = require('../workers/queueWorker');
-        await queue.queuePatternAnalysis({ type: 'MODEL_RETRAIN' });
-      }
+      logger.info(`Customer transaction feedback recorded: ${decision}`);
     } catch (err) {
+      await client.query('ROLLBACK');
       logger.error('Error handling user feedback', err);
       throw err;
+    } finally {
+      client.release();
     }
   }
 }

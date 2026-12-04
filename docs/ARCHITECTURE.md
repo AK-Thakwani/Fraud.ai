@@ -10,15 +10,15 @@ fraud.ai/
 └── docs/            # Documentation
 ```
 
-### Enterprise Architecture (Thoughtworks / AWS / NVIDIA 2026 Reference Alignment)
+### Implemented architecture and limits
 
-Fraud.ai implements a **Hybrid GNN-Tabular Architecture** based on the 2026 enterprise framework:
+The project is a prototype, not a production-certified fraud platform. The Node.js backend coordinates transaction APIs, PostgreSQL persistence, configured scoring services, graph-linkage checks, and optional AI-generated narratives. These components do not establish a trained graph-neural-network architecture, a latency guarantee, or automatic payment authorization.
 
-1. **Step 1: Event Ingestion (Sub-15ms Switch)**: Incoming ISO 20022 or JSON transactions stream into Express middleware.
-2. **Step 2: Subgraph Query (2-Hop Context)**: Evaluates a localized 2-hop neighborhood (`detectGraphMuleRing`) to extract shared IP/device linkages across user entities.
-3. **Step 3: Relational Embedding & Feature Assembly**: Concatenates local transactional attributes (Amount, Time, Category) with structural network embedding scores.
-4. **Step 4: Hybrid XGBoost Classification**: XGBoost processes the combined vector to issue real-time Approve/Decline decisions with built-in TreeSHAP explainability.
-5. **Step 5: Async AI Neural Sentinel Swarm**: Asynchronously streams plain-language risk narratives and auto-generates provisional FinCEN SAR compliance reports for analyst review.
+- Graph-related checks inspect available entity links; they are not relational embeddings or proof of a trained GNN.
+- XGBoost TreeSHAP attributions explain the XGBoost component in log-odds space. They are not causal explanations, calibrated probability changes, or a full-ensemble explanation.
+- Risk scores and thresholds are uncalibrated prototype indices; they must not be presented as verified fraud probabilities.
+- AI-generated narratives and SAR-style text are drafts for human review. They do not make deterministic decisions or file a regulatory report.
+- No production latency, accuracy, throughput, or real-world fraud-prevention result is claimed here.
 
 ### Multi-Dataset Support Strategy (ULB & IEEE-CIS)
 
@@ -148,14 +148,14 @@ frontend/src/
 3. Backend receives in → **transactionController**
 4. Service layer → **transactionService.addTransaction()**
 5. Stores in DB + updates **SpendingPatterns**
-6. TODO: Calls Python AI model for fraud detection (Month 2)
+6. Calls `backend/ml_service` for the current transaction fraud score; the separate `ai-engine` exposes URL/message scanning and its own `/score` endpoint.
 7. Stores result in **FraudAnalysis** table
 8. If fraud detected → Creates **FraudAlert**
 
 ### Fraud Detection Flow
 1. Transaction created
 2. **transactionService** calculates patterns
-3. Calls Python AI API (Month 2)
+3. Calls the configured Python scoring service; production transaction scoring currently uses `backend/ml_service`.
 4. **fraudService.createFraudAnalysis()** stores result
 5. If fraud probability > threshold:
    - Creates **FraudAlert**
@@ -172,11 +172,10 @@ frontend/src/
 - ✅ Login attempt tracking
 - ✅ Spending pattern tracking
 
-### Month 2 (AI Integration)
-- ⏳ Python ML model training
-- ⏳ Fraud prediction API
-- ⏳ Integration with backend
-- ⏳ Real-time fraud alerts
+### AI Services (Current)
+- `backend/ml_service` serves production transaction and mule scoring on port `5001`.
+- `ai-engine` serves URL scanning, message scanning, and a separate transaction-scoring API on port `5002`.
+- The Node transaction-scoring client targets `backend/ml_service`; `ai-engine /score` is not currently that client path.
 
 ### Month 3 (Analytics & Reporting)
 - ⏳ Dashboard with fraud trends

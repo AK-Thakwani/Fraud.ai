@@ -1,0 +1,35 @@
+{
+  "class_labels": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "exported_with": {
+    "python": "3.12.10",
+    "xgboost": "3.4.1"
+  },
+  "feature_names": [
+    "url_len",
+    "@",
+    "?",
+    "-",
+    "=",
+    ".",
+    "#",
+    "%",
+    "+",
+    "$",
+    "!",
+    "*",
+    ",",
+    "digits",
+    "letters",
+    "Shortining_Service",
+    "having_ip_address"
+  ],
+  "n_features": 17,
+  "sha256": "5d493f0c5c7ea7f64caefaf6a82f04024bedf1f3812ca3b1b8087ef83592280a",
+  "source_sha256": "f709241e4c051bbc4fbbbffc3060010c371c3f2bf68864caea73c8efe00e62a4",
+  "source_training_runtime": "unknown; legacy artifact contains no provenance"
+}

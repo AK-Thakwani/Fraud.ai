@@ -22,8 +22,9 @@ const LEGIT_LOOKALIKES = new Set(['normal', 'kameti', 'remittance', 'merchant'])
  * @param {number} [params.merchantWebTrust=0.6]
  * @returns {Promise<Object>}
  */
-const detectFanInAndSmurfing = async ({ userId, merchantName, amount, merchantWebTrust = 0.6 }) => {
+const detectFanInAndSmurfing = async ({ userId, merchantName, amount, currency = 'PKR', merchantWebTrust = 0.6 }) => {
   const safeAmount = parseFloat(amount) || 0;
+  const normalizedCurrency = String(currency || 'PKR').toUpperCase();
   if (!merchantName || merchantName === 'Unknown') {
     return {
       riskBoost: 0.0,
@@ -50,19 +51,19 @@ const detectFanInAndSmurfing = async ({ userId, merchantName, amount, merchantWe
            COUNT(id) AS tx_count,
            COALESCE(SUM(amount), 0) AS total_inflow
          FROM transactions
-         WHERE merchant_name = $1
+         WHERE merchant_name = $1 AND currency = $2 AND deleted_at IS NULL
            AND created_at > NOW() - INTERVAL '24 hours'`,
-        [merchantName]
+        [merchantName, normalizedCurrency]
       ),
       db.query(
         `SELECT
            COUNT(id) AS split_count,
            COALESCE(SUM(amount), 0) AS split_total
          FROM transactions
-         WHERE user_id = $1
+         WHERE user_id = $1 AND deleted_at IS NULL AND currency = $3
            AND merchant_name = $2
            AND created_at > NOW() - INTERVAL '2 hours'`,
-        [userId, merchantName]
+        [userId, merchantName, normalizedCurrency]
       ),
     ]);
 
@@ -77,7 +78,9 @@ const detectFanInAndSmurfing = async ({ userId, merchantName, amount, merchantWe
     const combinedWindowVolume = priorSplitTotal + safeAmount;
 
     // Query trained Pakistan Mule Network model when graph activity is non-trivial
-    if ((fanInSenders >= 2 || recentSplitCount >= 1) && typeof mlService.scoreMule === 'function') {
+    if (normalizedCurrency === 'PKR'
+      && (fanInSenders >= 2 || recentSplitCount >= 1)
+      && typeof mlService.scoreMule === 'function') {
       const inAvg = fanInTxCount > 0 ? fanInVolume / fanInTxCount : safeAmount;
       const outTx = recentSplitCount + 1;
       const graphFeatures = {
@@ -105,7 +108,7 @@ const detectFanInAndSmurfing = async ({ userId, merchantName, amount, merchantWe
         ibft_ratio: 0.5,
         active_span_days: 1,
         tx_per_active_day: fanInTxCount + outTx,
-        small_out_ratio: safeAmount < 25000 ? 1.0 : 0.0,
+        small_out_ratio: normalizedCurrency === 'PKR' && safeAmount < 25000 ? 1.0 : 0.0,
       };
       mlMulePrediction = await mlService.scoreMule(graphFeatures);
     }
@@ -128,16 +131,20 @@ const detectFanInAndSmurfing = async ({ userId, merchantName, amount, merchantWe
         details.push(
           `Receiver fan-in anomaly: ${fanInSenders} distinct accounts sent $${fanInVolume.toFixed(0)} in 24h`
         );
-        logger.warn(`🕸️ Fan-In Mule Burst on "${merchantName}": ${fanInSenders} unique senders in 24h`);
+        logger.warn(`Fan-in mule signal: ${fanInSenders} unique senders in 24h`);
       }
 
-      if (recentSplitCount >= 2 && safeAmount > 0 && safeAmount < 1000 && combinedWindowVolume >= 1500) {
+      if (normalizedCurrency === 'PKR'
+        && recentSplitCount >= 2
+        && safeAmount > 0
+        && safeAmount < 1000
+        && combinedWindowVolume >= 1500) {
         riskBoost += 0.25;
         topologyFlags.push('SMURFING_SPLIT');
         details.push(
-          `Smurfing split pattern: ${recentSplitCount + 1} sub-threshold transfers totaling $${combinedWindowVolume.toFixed(0)} in 2h`
+          `Smurfing split pattern: ${recentSplitCount + 1} sub-PKR-1,000 transfers totaling PKR ${combinedWindowVolume.toFixed(0)} in 2h`
         );
-        logger.warn(`💸 Smurfing Split detected for user ${userId} -> "${merchantName}"`);
+        logger.warn('Smurfing split signal detected');
       }
     }
   } catch (err) {
@@ -183,7 +190,8 @@ const clusterMuleRing = async ({ userId, ipAddress, deviceId, merchantName }) =>
     const res = await db.query(
       `SELECT user_id, ip_address, device_id, merchant_name
        FROM transactions
-       WHERE created_at > NOW() - INTERVAL '7 days'
+       WHERE deleted_at IS NULL
+         AND created_at > NOW() - INTERVAL '7 days'
          AND (
            user_id = $1
            OR ($2::text IS NOT NULL AND ip_address = $2)

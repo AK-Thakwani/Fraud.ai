@@ -22,7 +22,7 @@ exports.registerUser = async (req, res, next) => {
     }
 
     const user = await authService.registerUser(name, email, password);
-    const token = await authService.generateToken(user.id);
+    const token = await authService.generateToken(user.id, user.role);
 
     await authService.recordLoginAttempt(email, req.ip, true, 'Registration');
 
@@ -45,7 +45,7 @@ exports.loginUser = async (req, res, next) => {
     }
 
     const user = await authService.loginUser(email, password);
-    const token = await authService.generateToken(user.id);
+    const token = await authService.generateToken(user.id, user.role);
 
     await authService.recordLoginAttempt(email, req.ip, true, 'Login');
 

@@ -32,7 +32,7 @@ const parseISO20022Pacs008 = async (xmlString) => {
 
     const endToEndId = txInfo.PmtId?.EndToEndId || txInfo.PmtId?.TxId || `ISO-${Date.now()}`;
 
-    logger.info(`🏦 ISO 20022 pacs.008 parsed: TX ${endToEndId} | Amt: ${amount} ${currency} | Recipient: ${merchantName}`);
+    logger.info('ISO 20022 pacs.008 message parsed');
 
     return {
       transactionId: endToEndId,

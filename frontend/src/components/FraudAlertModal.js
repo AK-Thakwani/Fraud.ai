@@ -60,16 +60,9 @@ export function FraudAlertModal({ alert, isOpen, onClose, onApprove, onReject, o
         {/* Alert Details */}
         <div className="space-y-3 mb-6 bg-gray-900/50 rounded p-4">
           <div className="flex justify-between items-center">
-            <span className="text-gray-400">Risk Score:</span>
+            <span className="text-gray-400">Prototype risk index:</span>
             <span className={`font-bold ${riskColorText}`}>
               {(alert.riskScore * 100).toFixed(1)}%
-            </span>
-          </div>
-
-          <div className="flex justify-between items-center">
-            <span className="text-gray-400">AI Confidence:</span>
-            <span className="font-bold text-cyan-400">
-              {(Math.abs((alert.riskScore || 0) - 0.5) * 2 * 100).toFixed(0)}%
             </span>
           </div>
           

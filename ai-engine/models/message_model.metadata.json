@@ -1,0 +1,15 @@
+{
+  "class_labels": [
+    0,
+    1
+  ],
+  "exported_with": {
+    "python": "3.12.10",
+    "xgboost": "3.4.1"
+  },
+  "feature_names": null,
+  "n_features": 3000,
+  "sha256": "24f09450d6f16d79210077095539ba351a749d908c7a4094d61183f7e9973410",
+  "source_sha256": "ed7d83ddc836e9cd5b14a2349caf507ba0158deffe4992a7591ebf41b3423f36",
+  "source_training_runtime": "unknown; legacy artifact contains no provenance"
+}

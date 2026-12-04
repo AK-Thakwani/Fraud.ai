@@ -1,10 +1,10 @@
-# 🚀 Backend Scaling & Reliability Implementation
+# Backend scaling and reliability: historical implementation notes
 
 ## Overview
 
 This document details the enterprise-grade scaling, caching, fault tolerance, and monitoring infrastructure implemented in the Fraud.ai backend.
 
-**Completion Status: ✅ 100% Complete**
+**Status:** Historical implementation notes, not a completion certificate or production-readiness assessment. The performance figures and operational claims below are unverified estimates; validate current code and measure against the actual deployment before relying on them.
 
 ---
 

@@ -4,7 +4,6 @@ import Header from '../../components/common/Header';
 import { LinearGradient } from 'expo-linear-gradient';
 import GlassCard from '../../components/common/GlassCard';
 import { MaterialIcons, Ionicons } from '@expo/vector-icons';
-import { aiAPI, transactionAPI } from '../../api/services';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import API from '../../api/config';
 import { useNavigation } from '@react-navigation/native';
@@ -23,34 +22,17 @@ export default function SupportScreen() {
   const navigation = useNavigation();
   // ... rest of state stays same
   const [query, setQuery] = useState('');
-  const [transactions, setTransactions] = useState<any[]>([]);
   const [messages, setMessages] = useState<Message[]>([
-    { 
-      id: 1, 
-      text: 'Neural Sentinel online. I am monitoring all financial nodes. How can I assist your investigation today?', 
-      sender: 'ai' 
+    {
+      id: 1,
+      text: 'I can explain prototype fraud signals. Avoid sharing sensitive account or payment information.',
+      sender: 'ai'
     }
   ]);
   const [loading, setLoading] = useState(false);
   const scrollViewRef = useRef<ScrollView>(null);
 
   React.useEffect(() => {
-    const fetchContext = async () => {
-      try {
-        const token = await AsyncStorage.getItem('userToken');
-        if (!token) return; // DON'T FETCH IF NO TOKEN (STABILITY FIX)
-
-        const response = await transactionAPI.getTransactions(10);
-        if (response && response.transactions) {
-          setTransactions(response.transactions);
-        }
-      } catch (err) {
-        console.error('Failed to fetch context transactions', err);
-      }
-    };
-    fetchContext();
-
-    // Auto-scroll when keyboard opens
     const showSubscription = Keyboard.addListener('keyboardDidShow', () => {
       scrollViewRef.current?.scrollToEnd({ animated: true });
     });
@@ -78,31 +60,8 @@ export default function SupportScreen() {
                          userText.toLowerCase().includes('suspicious');
 
     try {
-      const txContext = transactions.map(t => 
-        `[Transaction: ${t.merchant_name || t.merchant}] 
-         Amount: $${t.amount}
-         Status: ${t.risk || 'Analyzing'} 
-         Safety Score: ${t.riskScore ? (t.riskScore * 100).toFixed(0) : 'N/A'}%
-         Reason: ${t.explanation || 'Still checking details...'}`
-      ).join('\n---\n');
-
-      const systemPrompt = {
-        role: 'system',
-        content: `You are Fraud.ai's Financial Safety Coach. You help common people understand their money's safety.
-        
-        HUMANIZED RULES:
-        1. USE SIMPLE LANGUAGE. No technical terms like "velocity" or "heuristics".
-        2. BE EMPATHETIC. If a transaction is blocked, explain it kindly.
-        3. BE CONCISE. One or two short sentences only.
-        4. STAY CONSISTENT. Always use the Safety Score and Status provided in the context below. If the score is 80%, tell the user it is 80%.
-        
-        LIVE TRANSACTION DATA (Dashboard Data):
-        ${txContext}`
-      };
-
       const chatMessages = [
-        systemPrompt,
-        ...messages.map(m => ({
+        ...messages.slice(-19).map(m => ({
           role: m.sender === 'user' ? 'user' : 'assistant',
           content: m.text
         })), 
@@ -177,7 +136,7 @@ export default function SupportScreen() {
               <Text style={styles.botName}>AI Security Co-Pilot</Text>
               <View style={styles.statusRow}>
                 <View style={styles.onlineDot} />
-                <Text style={styles.statusText}>Neural Link Active</Text>
+                <Text style={styles.statusText}>AI service availability varies</Text>
               </View>
             </View>
           </View>

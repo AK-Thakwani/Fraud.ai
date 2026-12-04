@@ -1,116 +1,96 @@
-/**
- * Rate Limiting Middleware
- * Protects critical endpoints from brute force and abuse
- */
+const crypto = require('crypto');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
+const PostgresRateLimitStore = require('./postgresRateLimitStore');
 
-const rateLimit = require('express-rate-limit');
+const getClientIP = (req) => req.ip || req.socket?.remoteAddress || 'unknown';
+const ipKey = (req) => `ip:${ipKeyGenerator(getClientIP(req))}`;
 
-// Helper function to get client IP (handles IPv4 and IPv6)
-const getClientIP = (req) => {
-  return req.ip || req.connection.remoteAddress || req.socket.remoteAddress || '127.0.0.1';
-};
-
-// Custom handler that returns JSON instead of plain text
 const jsonHandler = (message) => (req, res) => {
-  res.status(429).json({
-    success: false,
-    message: message,
-    error: message
-  });
+  res.status(429).json({ success: false, message, error: message });
 };
 
-// CRITICAL: Login endpoint - 5 attempts per 15 minutes per IP
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10, // 10 attempts
+const createLimiter = ({ name, windowMs, max, message, keyGenerator }) => rateLimit({
+  windowMs,
+  max,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: jsonHandler(message),
+  store: new PostgresRateLimitStore(name),
+  ...(keyGenerator ? { keyGenerator } : {}),
+});
+
+const emailKey = (req) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!email) return ipKey(req);
+  return `email:${crypto.createHash('sha256').update(email).digest('hex')}`;
+};
+
+const loginLimiter = createLimiter({
+  name: 'login',
+  windowMs: 15 * 60 * 1000,
+  max: 10,
   message: 'Too many login attempts, please try again after 15 minutes',
-  standardHeaders: true,
-  legacyHeaders: false,
-  handler: jsonHandler('Too many login attempts, please try again after 15 minutes'),
-  keyGenerator: (req, res) => {
-    return getClientIP(req);
-  }
 });
 
-// CRITICAL: Register endpoint - 5 registration attempts per hour per IP
-const registerLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000, // 1 hour
-  max: 5, // 5 registration attempts
+const registerLimiter = createLimiter({
+  name: 'register',
+  windowMs: 60 * 60 * 1000,
+  max: 5,
   message: 'Too many accounts created from this IP, please try again after an hour',
-  standardHeaders: true,
-  legacyHeaders: false,
-  handler: jsonHandler('Too many accounts created from this IP, please try again after an hour'),
-  keyGenerator: (req, res) => {
-    return getClientIP(req);
-  }
 });
 
-// CRITICAL: OTP verification - 5 attempts per 10 minutes per email
-const otpVerifyLimiter = rateLimit({
-  windowMs: 10 * 60 * 1000, // 10 minutes
-  max: 5, // 5 OTP guesses
+const otpVerifyLimiter = createLimiter({
+  name: 'otp-verify',
+  windowMs: 10 * 60 * 1000,
+  max: 5,
   message: 'Too many OTP verification attempts, please try again after 10 minutes',
-  standardHeaders: true,
-  legacyHeaders: false,
-  handler: jsonHandler('Too many OTP verification attempts, please try again after 10 minutes'),
-  keyGenerator: (req, res) => {
-    // Rate limit by email address (from request body) or IP
-    return req.body?.email || getClientIP(req);
-  }
+  keyGenerator: emailKey,
 });
 
-// HIGH: Forgot password - 3 requests per hour per email
-const forgotPasswordLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000, // 1 hour
-  max: 3, // 3 OTP requests
+const forgotPasswordLimiter = createLimiter({
+  name: 'forgot-password',
+  windowMs: 60 * 60 * 1000,
+  max: 3,
   message: 'Too many password reset requests, please try again after an hour',
-  standardHeaders: true,
-  legacyHeaders: false,
-  handler: jsonHandler('Too many password reset requests, please try again after an hour'),
-  keyGenerator: (req, res) => {
-    // Rate limit by email address or IP
-    return req.body?.email || getClientIP(req);
-  }
+  keyGenerator: emailKey,
 });
 
-// MEDIUM: Change password - 5 attempts per hour per user
-const changePasswordLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000, // 1 hour
-  max: 5, // 5 attempts
+const resetPasswordLimiter = createLimiter({
+  name: 'reset-password',
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  message: 'Too many password reset attempts, please try again after 15 minutes',
+  keyGenerator: emailKey,
+});
+
+const changePasswordLimiter = createLimiter({
+  name: 'change-password',
+  windowMs: 60 * 60 * 1000,
+  max: 5,
   message: 'Too many password change attempts, please try again after an hour',
-  standardHeaders: true,
-  legacyHeaders: false,
-  handler: jsonHandler('Too many password change attempts, please try again after an hour'),
-  keyGenerator: (req, res) => {
-    // Rate limit by user ID (from JWT) or IP
-    return `user_${req.user?.id}` || getClientIP(req);
-  }
+  keyGenerator: (req) => req.user?.id ? `user:${req.user.id}` : ipKey(req),
 });
 
-// MEDIUM: Google OAuth - 10 attempts per minute per IP
-const googleOAuthLimiter = rateLimit({
-  windowMs: 60 * 1000, // 1 minute
-  max: 10, // 10 OAuth attempts
+const googleOAuthLimiter = createLimiter({
+  name: 'google-oauth',
+  windowMs: 60 * 1000,
+  max: 10,
   message: 'Too many OAuth attempts, please slow down',
-  standardHeaders: true,
-  legacyHeaders: false,
-  handler: jsonHandler('Too many OAuth attempts, please slow down'),
-  keyGenerator: (req, res) => {
-    return getClientIP(req);
-  }
 });
 
-// LOW: General API rate limit - 1000 requests per hour per IP
-const generalLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000, // 1 hour
-  max: 1000, // 1000 requests
+const generalLimiter = createLimiter({
+  name: 'general',
+  windowMs: 60 * 60 * 1000,
+  max: 1000,
   message: 'Too many requests from this IP, please try again after an hour',
-  standardHeaders: true,
-  legacyHeaders: false,
-  handler: jsonHandler('Too many requests from this IP, please try again after an hour'),
-  keyGenerator: (req, res) => {
-    return getClientIP(req);
-  }
+});
+
+const targetReportLimiter = createLimiter({
+  name: 'target-report',
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  message: 'Too many target reports. Please try again later.',
+  keyGenerator: (req) => req.user?.id ? `reporter:${req.user.id}` : `reporter:${ipKeyGenerator(getClientIP(req))}`,
 });
 
 module.exports = {
@@ -118,7 +98,9 @@ module.exports = {
   registerLimiter,
   otpVerifyLimiter,
   forgotPasswordLimiter,
+  resetPasswordLimiter,
   changePasswordLimiter,
   googleOAuthLimiter,
-  generalLimiter
+  generalLimiter,
+  targetReportLimiter,
 };

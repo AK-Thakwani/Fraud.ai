@@ -8,6 +8,12 @@ const jwt = require('jsonwebtoken');
 const db = require('../config/db');
 const logger = require('../utils/logger');
 const { PASSWORD_SALT_ROUNDS, JWT_EXPIRY } = require('../config/constants');
+const USER_ROLES = new Set(['customer', 'analyst', 'admin']);
+
+const normalizeRole = (role) => {
+  const normalizedRole = String(role || 'customer').toLowerCase();
+  return USER_ROLES.has(normalizedRole) ? normalizedRole : 'customer';
+};
 
 const registerUser = async (name, email, password) => {
   try {
@@ -30,7 +36,7 @@ const registerUser = async (name, email, password) => {
     const user = newUserResult.rows[0];
     logger.info('User registered successfully', { userId: user.id, email });
 
-    return user;
+    return { ...user, role: 'customer' };
   } catch (err) {
     logger.error('Error in registerUser service', err);
     throw err;
@@ -56,17 +62,18 @@ const loginUser = async (email, password) => {
 
     // Return user WITHOUT password
     const { password_hash, ...userWithoutPassword } = user;
-    return userWithoutPassword;
+    return { ...userWithoutPassword, role: normalizeRole(user.role) };
   } catch (err) {
     logger.error('Error in loginUser service', err);
     throw err;
   }
 };
 
-const generateToken = (userId) => {
+const generateToken = (userId, role = 'customer') => {
   const payload = {
     user: {
       id: userId,
+      role: normalizeRole(role),
     },
   };
 

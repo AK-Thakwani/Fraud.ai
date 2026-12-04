@@ -1,7 +1,7 @@
 # Software Requirements Specification
 ## Fraud.ai — Real-Time Financial Fraud, APP Scam & Mule-Ring Detection Platform
 
-**Version:** 1.0  
+**Version:** 1.3
 
 | Field | Value |
 |---|---|
@@ -21,6 +21,9 @@
 | Version | Name of Person | Date | Description of Change |
 |---|---|---|---|
 | 1.0 | Project Team | 29/11/2026 | Complete SRS aligned with unified `Fraud.ai` architecture (Backend, `ml_service`, `ai-engine`, `fraud_ml_core`, Web & Mobile). |
+| 1.1 | Project Team | Pending approval | Clarified model-evidence limits, durable hold and transaction-idempotency behavior, role authorization, report-abuse controls, and remaining deployment/evaluation gaps. |
+| 1.2 | Project Team | 04/12/2026 | Added a verified implementation-gap register covering profile privacy, CORS/proxy/rate limits, cache scope, audit retention, APP signal trust, time-zone/currency assumptions, and the absence of a payment rail. |
+| 1.3 | Project Team | 04/12/2026 | Updated security, cache, audit, and APP controls to match local code; records PostgreSQL migration and deployment verification as pending. |
 
 ## Distribution List
 
@@ -40,7 +43,7 @@
 ## 1. Introduction
 
 ### 1.1 Purpose of Document
-This Software Requirements Specification (SRS) defines the functional and non-functional requirements for **Fraud.ai** (version 1.0). It serves as the authoritative baseline for system design (SDS), implementation, verification testing, and FYP evaluation.
+This Software Requirements Specification (SRS) defines the functional and non-functional requirements for **Fraud.ai** (version 1.3). It serves as the requirements baseline for system design (SDS), implementation, verification testing, and FYP evaluation.
 
 ### 1.2 Intended Audience
 
@@ -57,11 +60,11 @@ This Software Requirements Specification (SRS) defines the functional and non-fu
 | **SRS** | Software Requirements Specification |
 | **APP Scam** | Authorized Push Payment scam in which a victim is socially engineered into authorizing a transfer. |
 | **RAT** | Remote Access Tool (e.g., AnyDesk, TeamViewer) used in live coaching scams. |
-| **PSR PS24/7** | UK Payment Systems Regulator 50:50 APP reimbursement policy. |
+| **PSR PS24/7** | UK Payment Systems Regulator APP reimbursement policy; a UK-specific design reference, not a Pakistani legal obligation. |
 | **XGBoost** | Extreme Gradient Boosting classifier used for supervised fraud and mule scoring. |
 | **Isolation Forest** | Unsupervised anomaly detector used in the 70/30 scoring ensemble. |
-| **SHAP** | SHapley Additive exPlanations (`pred_contribs`) for per-feature risk attribution. |
-| **PSI / KS-test** | Population Stability Index / Kolmogorov–Smirnov test for temporal concept drift. |
+| **SHAP** | XGBoost TreeSHAP feature contributions in log-odds units; not causal explanations or calibrated probability changes. |
+| **PSI / KS-test** | Population Stability Index / Kolmogorov–Smirnov test for feature-distribution shift; neither alone detects pure concept drift. |
 | **ISO 20022** | International financial messaging standard (`pacs.008` XML payment messages). |
 | **SAR** | Suspicious Activity Report (FinCEN compliance format). |
 | **FPR** | False Positive Rate (e.g., on legitimate `kameti`, `remittance`, and `merchant` hubs). |
@@ -77,7 +80,7 @@ This Software Requirements Specification (SRS) defines the functional and non-fu
 ## 2. Overall Description
 
 ### 2.1 Project Background
-Digital banking and instant payment rails (such as Pakistan's RaaST/1IBFT and global faster-payment networks) settle transfers in seconds. While legacy fraud engines focus on stolen cards, 2025–2026 financial crime is dominated by **Authorized Push Payment (APP) scams**, **multi-hop money-mule networks**, **smurfing**, and **phishing/vishing** attacks. **Fraud.ai** combines real-time tabular ML scoring, graph-based mule-ring detection, behavioral coercion telemetry, URL/SMS threat scanning, and LLM-generated compliance narratives in a single platform.
+Digital payment systems can settle transfers rapidly, which makes timely fraud review valuable. Fraud.ai is an academic prototype exploring **Authorized Push Payment (APP) scam**, **money-mule network**, **smurfing**, and **phishing/vishing** detection. It combines tabular ML scoring, graph features, untrusted client-reported context, URL/SMS scanning, and LLM-generated draft narratives; it is not integrated with live payment rails or validated for production decisions.
 
 ### 2.2 Problem Statement
 1. **Willing-Victim Blind Spot**: Victims of APP scams pass MFA on their own trusted devices while coached over phone calls or RAT tools, bypassing static device/IP rules.
@@ -86,7 +89,7 @@ Digital banking and instant payment rails (such as Pakistan's RaaST/1IBFT and gl
 4. **Siloed Threat Channels**: URL phishing, SMS lures, and transaction scoring are often disconnected from investigator workflows and SAR reporting.
 
 ### 2.3 Product Perspective
-**Fraud.ai** is a multi-tier distributed system comprising a React web dashboard (`frontend/`), a React Native mobile app (`mobile_rn/`), a Node.js/Express + Socket.IO API gateway (`backend/`, port `5000`), a Python ML production scoring service (`backend/ml_service/`, port `5001`), a Python AI threat-scanner & explainability engine (`ai-engine/`, port `5002`), a shared Python scoring core (`fraud_ml_core/`), PostgreSQL, Redis, and external LLM providers (NVIDIA NIM / Hugging Face / local Ollama).
+**Fraud.ai** is an academic prototype comprising a React web dashboard (`frontend/`), a React Native mobile app (`mobile_rn/`), a Node.js/Express + Socket.IO API gateway (`backend/`, port `5000`), a Python scoring service (`backend/ml_service/`, port `5001`), a Python AI threat-scanner & explainability engine (`ai-engine/`, port `5002`), a shared Python scoring core (`fraud_ml_core/`), PostgreSQL, Redis, and optional external/local LLM providers.
 
 ```mermaid
 flowchart LR
@@ -109,21 +112,23 @@ flowchart LR
 - Real-time WebSocket fraud alerts, streaming AI analyst narratives, Neural Sentinel chat, and FinCEN SAR export.
 
 ### 2.5 Project Scope
-**In Scope (Delivered in v1.0):**
+**Implemented components (not production-validated):**
 - Web (`frontend/`) and Mobile (`mobile_rn/`) clients.
-- Node.js Express backend (`5000`) with PostgreSQL, Redis/in-memory cache fallback, BullMQ worker, and Socket.IO.
-- Python `ml_service` (`5001`) for 15-feature transaction scoring (`XGBoost + Isolation Forest`), 25-feature Pakistan Mule Network binary + 10-class typology scoring, PSI/KS drift metrics, and `expectedLoss`.
+- Node.js Express backend (`5000`) with PostgreSQL, Redis/in-memory cache fallback (non-authoritative), BullMQ worker, and Socket.IO.
+- Python `ml_service` (`5001`) for 15-feature transaction scoring (`XGBoost + Isolation Forest`), mule-model scoring, and feature PSI/KS statistics.
 - Python `ai-engine` (`5002`) for URL phishing, SMS scam scanning, and SHAP feature attributions.
 - Shared `fraud_ml_core` Python package enforcing unified `0.5` REVIEW / `0.7` BLOCK thresholds.
+
+**Prototype boundary:** `settlement_status` is an application/database workflow state, not a bank or payment-processor hold. No funds are reserved, delayed, released, or refunded by an external settlement rail. The project is an advisory/review prototype and must not be presented as controlling live payments.
 
 **Not in Scope (Excluded / Future):**
 - Direct integration with live core-banking switches or real SBP RaaST production rails (simulated via REST/ISO 20022 XML).
 - Live audio deepfake voice-cloning inference (deferred to future release).
 
 ### 2.6 Project Objectives
-1. Achieve `< 50 ms` median transaction scoring latency on `ml_service:5001` and `< 32 ms` on `/score-mule`, `/scan-url`, and `/scan-message`.
-2. Achieve `>= 0.75` ROC-AUC on tabular transaction fraud and `>= 0.95` ROC-AUC on synthetic mule-network detection with `< 1%` FPR on `kameti`/`remittance`/`merchant` look-alikes.
-3. Enforce zero data leakage (`StandardScaler` fitted strictly on training splits) and shared threshold contracts (`0.5` REVIEW / `0.7` BLOCK) across all services.
+1. Measure model-serving latency with a documented environment and end-to-end client; Flask `test_client` timing is a unit-level measurement only.
+2. Report performance on provenance-documented, temporally separated evaluation data with mature labels, class-wise metrics, and calibration checks. Synthetic benchmark results are pipeline checks, not evidence of real-world generalization.
+3. Audit split integrity for entity, graph, and time leakage; fit preprocessing and calibration only on training/validation partitions. Fixed `0.5`/`0.7` thresholds are not calibrated decision boundaries.
 
 ### 2.7 Stakeholders
 
@@ -131,7 +136,7 @@ flowchart LR
 |---|---|---|
 | End User / Bank Customer | Safe, fast payments without false blocks | Low false positives, clear scam warnings |
 | Fraud Analyst / Investigator | Review flagged cases, clusters, and SARs | Explainability (SHAP), mule-ring visibility |
-| Compliance Officer | Regulatory reporting (FinCEN / PSR) | Audit trail, SAR generation, 50:50 loss tracking |
+| Compliance Reviewer | Human review of unfiled report-style drafts and fraud decisions | Audit trail; confirm applicable Pakistani reporting duties |
 | Engineering / ML Team | Maintain models, APIs, and drift | Zero leakage, shared contracts, uptime |
 
 ### 2.8 User Classes and Characteristics
@@ -143,31 +148,47 @@ flowchart LR
 
 ### 2.9 Operating Environment
 - **Server OS**: Windows / Linux (`Node.js >= 18`, `Python 3.12+` in `.venv`).
-- **Databases**: PostgreSQL 15+ (Neon/local), Redis 7+ (with automatic in-memory fallback).
+- **Databases**: PostgreSQL 15+ (Neon/local) is authoritative for transactions, holds, and idempotency. Redis is an optional cache/queue dependency; local in-memory fallback is process-local and never authoritative for financial decisions.
 - **Clients**: Modern Chromium/Firefox/Edge browsers (React SPA), Android/iOS via Expo React Native.
 
 ### 2.10 Design and Implementation Constraints
 - Python services must separate ports: Express (`5000`), `ml_service` (`5001`), `ai-engine` (`5002`).
-- Both ML scoring services must share `fraud_ml_core` constants (`REVIEW_THRESHOLD = 0.5`, `BLOCK_THRESHOLD = 0.7`, `XGB_WEIGHT = 0.7`, `ISO_WEIGHT = 0.3`).
-- Offline resilience: Node.js must degrade gracefully via `fallbackScore` and in-memory cache if Python APIs, Redis, or external LLMs are unreachable.
+- Python internal APIs require a shared `INTERNAL_API_KEY` in production and on non-loopback binds; only local loopback development may omit it. Health endpoints remain public.
+- `fraud_ml_core` shared thresholds and ensemble constants are software defaults, not evidence that scores are calibrated probabilities.
+- If the primary scorer is unavailable, heuristic fallback must return at least `REVIEW`; cache fallback must never authorize a payment or cooling-off resolution.
+- HTTP CORS uses configured browser origins; `TRUST_PROXY` is deployment-configured; API authentication/general routes use PostgreSQL-backed shared rate-limit buckets. Production startup requires origin configuration. Apply `add_api_rate_limit_buckets.sql`; actual origins and trusted proxy hops require deployment verification.
+- `GET /api/users/:id` is restricted to the authenticated user's own profile. The profile-by-ID route does not provide analyst/admin cross-user lookup.
+- Socket feedback checks JWT identity and transaction ownership and does not modify the fraud score. A disconnect deletes a registry entry only if it still maps to that socket; the registry remains process-local, so clustered broadcasts require a shared Socket.IO adapter.
+- Cache keys use an application namespace, prefix deletion is delimiter-bounded, and `flushAll()` deletes only that namespace. Configure a distinct namespace if Redis is shared with BullMQ and verify deployment behavior.
+- Ordinary transaction deletion now soft-deletes the transaction and writes an append-only audit event. Apply `add_transaction_soft_delete_audit.sql`; retention policy, privileged audit access, and broader user/account deletion behavior still require review.
+- APP rules use `Asia/Karachi`, boundary-aware scam-context phrases (including selected Roman Urdu), and no raw amount cutoffs. Client-asserted call/contact/VPN fields and client telemetry do not raise the APP coercion score. Phrase coverage and false-positive rates are not validated for production.
+- The reported near-perfect mule metrics are from a synthetic benchmark and are pipeline checks only. They are not evidence of real-world performance; feature-generation leakage, source-label validity, graph/entity overlap, and temporal independence remain to be verified.
+- The recorded `0.7227` AI-engine transaction ROC-AUC is modest and below the project's earlier `0.75` target. It is a historical result whose split, label maturity, uncertainty interval, and reproducibility must be checked; it is not evidence that the target has been met.
+- IEEE-CIS is a candidate public transaction-fraud benchmark, subject to provenance, licensing, label, and domain-fit checks. AMLworld is explicitly synthetic and can support synthetic stress testing, but cannot substitute for real-world validation.
+- The account/card/wallet target lookup has no authoritative reputation feed and therefore returns `UNCERTAIN` without a numeric score. URL and message scanners are separate prototype model outputs and are not calibrated.
 
 ### 2.11 Assumptions and Dependencies
-**Assumptions:** PostgreSQL schema and migrations are applied; trained model artifacts exist in `backend/ml_service/models/` and `ai-engine/models/`.  
+**Assumptions:** PostgreSQL schema and migrations are applied; trained model artifacts exist in `backend/ml_service/models/` and `ai-engine/models/`. Reported model quality is unverified until the original data, label definitions, provenance, split construction, and training environment can be reproduced.
 **Dependencies:** `scikit-learn`, `xgboost`, `pandas`, `flask`, `express`, `pg`, `ioredis`, `socket.io`, `bullmq`, and optional NVIDIA NIM / Hugging Face / Ollama endpoints.
 
 ### 2.12 Business Rules
 
 | ID | Rule | Source |
 |---|---|---|
-| BR-01 | Final risk score `>= 0.7` triggers `BLOCK` (`isFraud = true`); `0.5 <= score < 0.7` triggers `REVIEW`; `< 0.5` triggers `APPROVE`. | `fraud_ml_core` & `fraudService.js` |
+| BR-01 | Prototype score index `>= 0.7` triggers `BLOCK` (`isFraud = true`); `0.5 <= score < 0.7` triggers `REVIEW`; `< 0.5` triggers `APPROVE`. These thresholds are not calibrated probabilities. | `fraud_ml_core` & `fraudService.js` |
 | BR-02 | Legitimate look-alike typologies (`kameti`, `remittance`, `merchant`, `normal`) predicted by the mule model shall not receive an ML mule risk boost. | `muleGraphService.js` |
 | BR-03 | A transaction under an active APP cooling-off hold cannot be `CONFIRM`ed until `unlockAt` expires (HTTP `409`), though it may be `CANCEL`led immediately. | `appScamService.js` |
 | BR-04 | Account login locks after `MAX_LOGIN_ATTEMPTS = 5` failed attempts for `15` minutes. | `backend/config/constants.js` |
 
 ### 2.13 Legal, Ethical and Regulatory Requirements
 - Passwords hashed with `bcrypt` (`10` salt rounds); JWT authentication required on all protected routes.
-- All datasets used (`ULB`, `IEEE-CIS`, `Pakistan Financial Mule Network`, `malicious_phish.csv`, `spam.csv`) are public/synthetic benchmarks containing no real customer PII or real CNICs.
-- AI narratives include privacy guardrails restricting LLM context to the active transaction.
+- Dataset privacy and provenance must be assessed from the source documentation and actual files; do not assume public, synthetic, or anonymized data contains no personal or re-identifiable information.
+- Client telemetry is untrusted and cannot independently trigger a block or cooling-off hold. Mobile attestation is not implemented.
+- External LLM prompts redact common email, phone, and long numeric identifiers. This is best-effort masking, not a guarantee of anonymization; minimize submitted context and use approved providers or local inference for sensitive data.
+- The supervisor brief identifies SBP's 2023 digital-fraud guidance and the AML Act 2010 as relevant local context, including device registration, configurable transaction limits, dispute handling, liability for institutional delay, and suspicious-transaction reporting/tipping-off duties. The primary circular and statutory text must be checked by the project team before citing specific obligations. This document is not legal advice.
+- PSR PS23/3 and PS23/4 contain the UK's 50:50 reimbursement design; PS24/7 concerns the reimbursement cap. Neither that allocation nor this project's cooling-off duration is a Pakistani requirement. The SBP branchless-wallet two-hour cash-out restriction is a potentially relevant local analogue, but primary source verification is still required.
+- Use synthetic or appropriately anonymized data for academic development unless data access is approved. Mask direct identifiers before any external LLM call; masking is best-effort, not anonymization. Do not send sensitive production data to an unapproved provider.
+- FinCEN-style SAR output is an unfiled draft for human review; it is not a Pakistani regulatory filing or proof of compliance.
 
 ---
 
@@ -178,14 +199,14 @@ flowchart LR
 - **Mobile App (`mobile_rn/`)**: React Native screens for Login, Signup, LockScreen, Dashboard, Transactions, RiskAnalysis, ForensicScanner, Profile, SecurityRules, and Support.
 
 ### 3.2 Hardware Interfaces
-- Mobile telemetry inputs (optional): gyroscope motion variance, keystroke interval timings, and paste/RAT indicators passed via `req.body.telemetry`.
+- Mobile telemetry inputs (optional): client-reported gyroscope motion variance, keystroke interval timings, and paste/RAT indicators. These are untrusted hints, not authenticated device measurements.
 
 ### 3.3 Software Interfaces
 
 | External Software / API | Version | Purpose | Data Exchanged |
 |---|---|---|---|
 | PostgreSQL (`pg`) | 15+ | Persistent storage of users, transactions, analyses, alerts, merchant registry | SQL queries / JSON rows |
-| Redis (`ioredis`) | 7+ | Caching & BullMQ job queues (in-memory fallback if offline) | JSON cache entries / job payloads |
+| Redis (`ioredis`) | 7+ | Caching & BullMQ job queues (process-local fallback is non-authoritative; holds remain in PostgreSQL) | JSON cache entries / job payloads |
 | `ml_service` Flask API | 1.0 | Transaction scoring, mule-network scoring, drift metrics | JSON over HTTP (`:5001`) |
 | `ai-engine` Flask API | 2.0 | URL phishing, SMS scam scanning, SHAP attributions | JSON over HTTP (`:5002`) |
 | NVIDIA NIM / HF / Ollama | v1 OpenAI-compat | Fraud narratives, merchant audits, SAR generation, chat | JSON / SSE streams |
@@ -265,14 +286,14 @@ flowchart LR
 
 | Step # | Actor Action | System Response |
 |---|---|---|
-| 1 | Submits transaction with optional `telemetry`, `contextUrl`, `contextMessage`. | `biometricsMiddleware` scores RAT/paste/keystroke telemetry. |
+| 1 | Submits transaction with optional `telemetry`, `contextUrl`, `contextMessage`. | `biometricsMiddleware` records client telemetry as unverified advisory data; it does not change automated scores. |
 | 2 | — | `fraudService.scoreRisk` gathers stats, merchant trust, URL/SMS scans, and mule graph/cluster signals in parallel, then calls `ml_service:5001/score`. |
-| 3 | — | Returns enriched transaction (`APPROVE` / `REVIEW` / `BLOCK`, `appScam`, `muleIntelligence`). |
+| 3 | — | Returns a prototype risk index/recommendation, `appScam`, and `muleIntelligence`; scores are not calibrated probabilities. |
 
 | At Step | Condition | System Response |
 |---|---|---|
 | 2a | `ml_service:5001` unreachable | `mlService.fallbackScore` computes heuristic risk score cleanly without crashing. |
-| 3a | `appScam.coolingOff.required === true` | Creates Redis/memory cooling-off hold and emits `alert:app_scam_intervention`. |
+| 3a | `appScam.coolingOff.required === true` | Persists the hold and `HELD_COOLING_OFF` transaction state in PostgreSQL (cache is optional) and emits `alert:app_scam_intervention`. |
 
 #### UC-USER-03 – Resolve APP Scam Cooling-Off Hold
 | Field | Value |
@@ -283,18 +304,23 @@ flowchart LR
 | **Priority** | Must |
 | **Description** | Allows a customer to cancel a coerced transfer immediately or confirm it after the hold timer expires. |
 | **Trigger** | User responds to cooling-off challenge via `POST /api/fraud/cooling-off/resolve`. |
-| **Pre-conditions** | Active cooling-off hold exists in cache for `(userId, transactionId)`. |
-| **Post-conditions** | Hold marked `CANCELLED_BY_USER` (and `FraudAnalysis` flagged) or `CONFIRMED_AFTER_COOLING_OFF`. |
+| **Pre-conditions** | Durable cooling-off hold exists in PostgreSQL for `(userId, transactionId)`; cache availability is not required. |
+| **Post-conditions** | Hold and transaction state are atomically marked `CANCELLED_BY_USER` (and `FraudAnalysis` flagged) or `CONFIRMED_AFTER_COOLING_OFF`. |
 | **Related requirements** | FR-010 |
 
 | Step # | Actor Action | System Response |
 |---|---|---|
-| 1 | Submits `{ transactionId, decision, answers }`. | Validates `decision` (`CONFIRM` or `CANCEL`) and retrieves hold. |
-| 2 | Selects `CANCEL` (or `CONFIRM` after `unlockAt`). | Updates hold status (and DB if cancelled) and returns resolved record. |
+| 1 | Submits `{ transactionId, decision, answers }`. | Validates `decision` (`CONFIRM` or `CANCEL`) and loads the hold under a PostgreSQL row lock. |
+| 2 | Selects `CANCEL` (or `CONFIRM` after `unlockAt`). | Atomically persists the status and answers; a replay of the same decision returns the stored result. |
 
 | At Step | Condition | System Response |
 |---|---|---|
 | 2a | `CONFIRM` sent before `unlockAt` | Rejects with HTTP `409` and `remainingSeconds`. |
+| 2b | A different decision is replayed after resolution | Rejects with HTTP `409`; the first durable decision remains authoritative. |
+| 2c | An unanswered hold has expired | The scheduled PostgreSQL sweep marks the hold and transaction `CANCELLED_UNANSWERED`; a later `CONFIRM` is rejected with HTTP `410`. |
+
+**NFR-024 scope note:** Replaying the same cooling-off decision returns its durable hold result, and an opposing decision cannot replace it. `POST /api/transactions` and `POST /api/transactions/iso20022` optionally accept an `Idempotency-Key` scoped to the authenticated user. Replays with the same body return the original stored response for 24 hours; a different body for the same key is rejected with HTTP `409`. Concurrent duplicates do not create a second transaction and receive HTTP `409` until the original request completes. Omitting the header preserves legacy behavior. Expired completed/failed records are cleaned in bounded batches during subsequent claims.
+If a server stops while a request is `PROCESSING`, its key remains reserved until ledger reconciliation; it is not automatically released because the transaction may already have been created.
 
 #### UC-USER-04 – Scan URL or Message
 | Field | Value |
@@ -327,14 +353,15 @@ flowchart LR
 | **Priority** | Must |
 | **Description** | Retrieves unresolved alerts, resolves/verifies transactions, blocks malicious targets, and views drift/benchmark metrics. |
 | **Trigger** | Analyst opens Alerts or Risk Analysis page. |
-| **Pre-conditions** | Authenticated user session. |
-| **Post-conditions** | Alert resolved or target added to `MerchantRegistry`/`BlacklistedAccounts`. |
+| **Pre-conditions** | Authenticated analyst/admin JWT with a server-issued role claim. |
+| **Post-conditions** | Alert resolved or a target report is queued for review; a global block requires a privileged action or analyst/admin confirmation. |
 | **Related requirements** | FR-012, FR-013, FR-015 |
 
 | Step # | Actor Action | System Response |
 |---|---|---|
 | 1 | Requests `/api/fraud/alerts` or `/api/fraud/intelligence-summary`. | Queries PostgreSQL alerts and `ml_service:5001/metrics`. |
 | 2 | Verifies transaction or blocks merchant/account. | Updates DB, invalidates cache, broadcasts Socket.IO update. |
+| 3 | Reviews pending target reports. | Confirms or rejects reports; only confirmed reports update the global merchant/account block lists. |
 
 | At Step | Condition | System Response |
 |---|---|---|
@@ -347,20 +374,20 @@ flowchart LR
 | **Use case name** | Export FinCEN SAR |
 | **Actor(s)** | Fraud Analyst; LLM Provider |
 | **Priority** | Should |
-| **Description** | Generates a structured Markdown FinCEN Suspicious Activity Report for a flagged transaction. |
+| **Description** | Generates an unfiled SAR-style Markdown draft for a flagged transaction and qualified human review. |
 | **Trigger** | Analyst calls `GET /api/ai/export-sar/:transactionId`. |
 | **Pre-conditions** | Transaction exists and belongs to the authenticated user. |
-| **Post-conditions** | Four-section SAR Markdown document returned. |
+| **Post-conditions** | Draft four-section SAR-style Markdown is returned for human review; no filing is submitted. |
 | **Related requirements** | FR-014 |
 
 | Step # | Actor Action | System Response |
 |---|---|---|
 | 1 | Requests SAR for `transactionId`. | Fetches transaction + `FraudAnalysis` and calls `aiService.generateSARReport`. |
-| 2 | — | Returns formatted SAR document (or deterministic fallback SAR if LLM offline). |
+| 2 | — | Returns an unfiled report-style draft, or a generic no-filing notice if LLM generation is unavailable. |
 
 | At Step | Condition | System Response |
 |---|---|---|
-| 1a | All LLM providers fail | Returns structured fallback SAR summary with transaction ID, amount, merchant, and risk score. |
+| 1a | All LLM providers fail | Returns a generic failure notice; it does not include transaction identifiers or imply a filing was created. |
 
 ### 4.4 Functional Requirements List
 
@@ -372,15 +399,22 @@ flowchart LR
 | **FR-004** | The system shall extract 15 canonical transaction features using `fraud_ml_core` and score them via XGBoost (70%) + Isolation Forest (30%) on `ml_service:5001`. | Must | UC-USER-02 | ML Team |
 | **FR-005** | The system shall enforce unified decision thresholds (`>= 0.7` `BLOCK`, `>= 0.5` `REVIEW`, `< 0.5` `APPROVE`) across `fraud_ml_core`, `ml_service`, `ai-engine`, and `fraudService.js`. | Must | UC-USER-02 | Architecture |
 | **FR-006** | The system shall fall back to rule-based heuristic scoring (`fallbackScore`) if `ml_service:5001` is unavailable. | Must | UC-USER-02 | Reliability |
-| **FR-007** | The system shall score receiver/account graph features against the trained Pakistan Mule Network model (`POST /score-mule`), suppressing legitimate look-alikes (`kameti`, `remittance`, `merchant`, `normal`). | Must | UC-USER-02 | AML/Mule |
+| **FR-007** | The prototype shall score receiver/account graph features against the Pakistan Mule Network model (`POST /score-mule`), suppressing modeled look-alikes (`kameti`, `remittance`, `merchant`, `normal`). Synthetic benchmark results are pipeline checks only and shall not be claimed as real-world performance. | Must | UC-USER-02 | AML/Mule |
 | **FR-008** | The system shall cluster 2-hop linked users, devices, IPs, and merchants into a connected-component `clusterId` (`clusterMuleRing`). | Must | UC-USER-02 | AML/Mule |
-| **FR-009** | The system shall evaluate APP scam coercion signals (RAT/paste telemetry, active call, non-contact payee, context URL/message) and compute `expectedLoss` and `psr5050LiabilityShare`. | Must | UC-USER-02 | APP Defense |
-| **FR-010** | The system shall enforce a timed cooling-off hold (`60s` or `180s`) when coercion risk is triggered and resolve holds via `POST /api/fraud/cooling-off/resolve`. | Must | UC-USER-03 | APP Defense |
+| **FR-009** | The prototype shall evaluate scam context and URL/message results. Client-asserted call, contact, VPN, and telemetry values shall be labelled unverified and shall not be represented as authenticated device facts; production decisions shall not rely on them until independently verified. `expectedLoss` and the UK-specific PSR design estimate shall be labelled estimates. | Must | UC-USER-02 | APP Defense |
+| **FR-010** | The prototype shall persist a timed cooling-off workflow (`60s` or `180s`) in PostgreSQL, reject premature `CONFIRM`, allow `CANCEL`, and cancel unanswered expired holds. This is not a payment-rail hold and shall not be described as stopping real funds. | Must | UC-USER-03 | APP Defense |
 | **FR-011** | The system shall scan URLs (`POST /api/ai/scan-url`) and text messages (`POST /api/ai/scan-message`) using `ai-engine:5002`. | Must | UC-USER-04 | End User |
-| **FR-012** | The system shall allow users/analysts to retrieve alerts, verify safe transactions, and block merchants or accounts. | Must | UC-ANALYST-01 | Analyst |
+| **FR-012** | The system shall allow users to submit target reports and analysts/admins to review them; only a privileged action or confirmed review applies a global block. | Must | UC-ANALYST-01 | Abuse Prevention |
 | **FR-013** | The system shall stream AI fraud narratives over Socket.IO and provide Neural Sentinel analyst chat (`POST /api/ai/chat`) with multi-tier LLM circuit breaking. | Should | UC-ANALYST-01 | Analyst |
-| **FR-014** | The system shall generate FinCEN SAR Markdown reports (`GET /api/ai/export-sar/:transactionId`). | Should | UC-ANALYST-02 | Compliance |
-| **FR-015** | The system shall expose PSI/KS concept-drift metrics, `iso_score_range`, and silo/delayed-label benchmarks on `/metrics` and `/api/fraud/intelligence-summary`. | Should | UC-ANALYST-01 | ML Ops |
+| **FR-014** | The system shall generate an unfiled SAR-style Markdown draft (`GET /api/ai/export-sar/:transactionId`) for human review; it shall not claim to be a Pakistani STR or submit a filing. | Should | UC-ANALYST-02 | Compliance |
+| **FR-015** | The system shall expose feature-distribution PSI/KS metrics and available benchmark metadata; these shall not be represented as proof that concept drift or delayed-label impact is controlled. | Should | UC-ANALYST-01 | ML Ops |
+| **FR-016** | User-submitted merchant/account/card/wallet reports shall be unique per reporter and target, capped at 10 submissions in any rolling hour using PostgreSQL-shared attempt records, and pending until an analyst/admin confirms them; user reports alone shall never create a global block. A process-local limiter may provide an additional early throttle but is not authoritative. | Must | UC-ANALYST-01 | Abuse Prevention |
+| **FR-017** | Client-reported telemetry shall be treated as untrusted. It shall not independently raise a transaction risk score, cause a block, or create a cooling-off hold; any decision-relevant call/device signal must be independently server-verified. | Must | UC-USER-02 | Device Trust |
+| **FR-018** | Analyst/admin operations (model metrics, manual transaction verification, report review, intelligence summary, and SAR export) shall require a signed server-issued role claim. Public registration shall assign only `customer`; privileged role assignment shall require an operator-controlled database action. | Must | UC-ANALYST-01 | Access Control |
+
+**Abuse-control limitation:** User reports do not trigger global blocks automatically; an analyst/admin must confirm them. The prototype does not implement reporter-reputation weighting or an appeal workflow. A production rollout requires a documented, auditable review and appeal process.
+
+**Implementation and verification status:** Code-level controls now address profile ownership, configured HTTP CORS/proxy trust, shared PostgreSQL rate-limit storage, namespaced cache operations, auditable soft deletion, and client-signal trust boundaries. PostgreSQL migrations and live database behavior, production origin/proxy configuration, retention policy, and clustered Socket.IO delivery remain unverified deployment/integration work.
 
 ---
 
@@ -390,15 +424,16 @@ flowchart LR
 
 | ID | Requirement | Measure / How Verified | Priority |
 |---|---|---|---|
-| **NFR-001** | `ml_service /score-mule`, `ai-engine /scan-url`, and `ai-engine /scan-message` shall respond in `< 32 ms` average warm latency. | Python `test_client` 25-iteration benchmark (measured: `13.9–25.3 ms`, `10.5–11.6 ms`, `3.5–4.2 ms`) | Must |
-| **NFR-002** | `ml_service /score` shall respond in `<= 45 ms` at p95 warm latency (`~30 ms` median). | Python `test_client` 25-iteration benchmark (measured: `p50 26.1–32.1 ms`, `p95 32.6–44.7 ms`) | Must |
-| **NFR-003** | `appScamService.evaluateAppScamRisk` shall execute in `< 1 ms` per call. | Node.js `performance.now()` 1,000-run benchmark (measured: `0.015 ms`) | Must |
+| **NFR-001** | Warm in-process scoring targets are `< 32 ms` average for `/score-mule`, `/scan-url`, and `/scan-message`. | Reproducible benchmark with recorded environment, at least 1,000 requests, and p50/p95/p99; `test_client` results alone do not satisfy this requirement. | Should |
+| **NFR-002** | Warm `/score` target is `<= 45 ms` p95. | End-to-end benchmark with recorded environment, data, and concurrency; not yet verified. | Should |
+| **NFR-003** | `appScamService.evaluateAppScamRisk` shall execute in `< 1 ms` per call. | Repeatable local benchmark; report runtime and sample count. | Should |
 
 ### 5.2 Safety Requirements
 
 | ID | Requirement | Measure / How Verified | Priority |
 |---|---|---|---|
-| **NFR-004** | Training pipelines shall fit scalers and `iso_score_range` strictly on training splits to prevent data leakage. | Code inspection of `train.py` & `train_mule_model.py` + PSI/KS check | Must |
+| **NFR-004** | Evaluation shall document dataset provenance, label maturity, entity/graph separation, temporal split boundaries, preprocessing fit scope, and calibration; synthetic or random-split metrics shall not be represented as real-world performance. At least one real-world sourced public benchmark shall be evaluated where licensing and task fit permit; synthetic benchmarks such as AMLworld shall be labelled separately. | Dataset manifest, reproducible temporal/entity split-integrity tests, reliability/calibration plots, license review. | Must |
+| **NFR-014** | Delayed-label evaluation shall use a documented label-maturity window; feature PSI/KS and score/label-rate monitoring shall be reported separately and shall not be described as detecting all concept drift. | Temporal evaluation protocol and monitoring review; not yet implemented end to end. | Must |
 
 ### 5.3 Security Requirements
 
@@ -406,12 +441,27 @@ flowchart LR
 |---|---|---|---|
 | **NFR-005** | All protected REST endpoints shall require valid JWT Bearer tokens, and auth endpoints shall enforce rate limiting (`loginLimiter`, `otpVerifyLimiter`). | Integration / middleware inspection | Must |
 | **NFR-006** | Flask services shall run with `debug=False` in production to prevent remote interactive debugger execution. | Static check on `api.py` (`debug=False`) | Must |
+| **NFR-011** | Internal Python services shall require a shared secret in production and on non-loopback binds; secret comparisons shall be constant-time. | Startup configuration and request tests for missing, invalid, and valid keys. | Must |
+| **NFR-012** | Socket room subscriptions and feedback actions shall require a verified socket identity and transaction ownership; pending cooling-off state cannot be overwritten by feedback. Customer approve/reject feedback shall not alter model scores or serve as fraud training labels. | WebSocket auth/ownership tests. | Must |
+| **NFR-013** | External LLM output shall be schema-checked and may explain but never override deterministic model decisions; prompts shall exclude unnecessary identifiers and redact common direct identifiers. | Prompt/schema tests and privacy review. | Must |
+| **NFR-015** | Report-submission limits shall be enforced through shared PostgreSQL attempt records and a per-reporter transaction lock so clustered workers cannot each grant an independent quota. | Concurrent multi-worker PostgreSQL integration test; unit tests cover the database query path, but no live DB test has been run. | Should |
+| **NFR-016** | Platform-backed device attestation, per-device keys, and replay protection are required before client telemetry may influence a decision. | Server-verified platform attestation test; not implemented. | Should |
+| **NFR-017** | Uncalibrated model outputs shall be labelled as risk scores/indices, not fraud probabilities or confidence. `0.5` and `0.7` are prototype policy thresholds and shall not be presented as probability cutoffs. | API/UI language review and contract tests; historical metrics are not calibrated. | Must |
+| **NFR-018** | Before any score is presented as a probability, each serving model/ensemble shall be calibrated using a later, non-training calibration partition and evaluated on a separate time-ordered holdout; report a reliability diagram and proper scoring metrics alongside discrimination and alert-volume results. | Reproducible evaluation artifact; not yet implemented. | Must |
+| **NFR-019** | Analyst/admin routes shall deny missing, unknown, and customer roles with HTTP `403`; the role shall come only from the server-verified JWT and shall never be accepted from registration or request data. | Route-level authorization tests; role migration and deployment verification. | Must |
+| **NFR-020** | The user-profile-by-ID endpoint shall return only the authenticated user's record unless an explicitly authorized analyst/admin use case permits otherwise. | Cross-user request returns not-found; self access remains available. | Must |
+| **NFR-021** | Production HTTP CORS shall allow only configured trusted origins; proxy trust shall be limited to the documented deployment topology; every public authentication/reset route and general API route shall have an appropriate shared rate limit. | Code-level origin/proxy/limiter controls; production origins, trusted proxy hops, and shared database migration require deployment verification. | Must |
+| **NFR-022** | Cache invalidation shall match exact keys or delimiter-bounded namespaces. Cache administration shall not flush unrelated Redis keys, queues, or databases. | Namespace and key-boundary tests; deployment must isolate the application namespace if BullMQ shares Redis. | Must |
+| **NFR-023** | Transaction evidence shall not be hard-deleted through ordinary user routes. Retention and deletion shall preserve an auditable, access-controlled history in accordance with a verified institutional policy and applicable law. | User deletion uses soft-delete plus append-only event in code; migration and DB-enforced trigger require PostgreSQL verification. No statutory duration is asserted. | Must |
+| **NFR-026** | APP time windows shall use an explicitly configured `Asia/Karachi` clock. Amount-based rules shall use documented currency-specific thresholds/conversion or be disabled; text matching shall use token/phrase boundaries and a documented language scope. | Code-level Karachi time and phrase-boundary tests; APP amount triggers are disabled, while mule split heuristics run only for PKR using explicit PKR thresholds. Urdu/Roman-Urdu coverage and false-positive performance remain limited/unvalidated. | Should |
+| **NFR-027** | Socket registration shall support multiple concurrent sockets per user or remove mappings only when the disconnecting socket is still the registered socket. Clustered delivery shall use a shared Socket.IO adapter or be documented as single-worker only. | Reconnect/disconnect race and multi-worker delivery tests. | Should |
+| **NFR-028** | The system shall describe settlement as simulated workflow state unless a verified external payment adapter actually reserves and releases funds. | API/report language review; bank/processor integration test is outside current prototype scope. | Must |
 
 ### 5.4 Reliability and Availability
 
 | ID | Requirement | Measure / How Verified | Priority |
 |---|---|---|---|
-| **NFR-007** | The backend shall remain operational when Redis, `ml_service`, `ai-engine`, or NVIDIA NIM are offline via in-memory cache, `fallbackScore`, and 3-tier LLM circuit breaker. | Jest unit tests (`Fraudservice.test.js`, `appScamAndMule.test.js`) | Must |
+| **NFR-007** | Redis or model-service outages shall not cause the backend to treat cache state as authoritative; heuristic scoring during primary model failure shall return at least `REVIEW`. | Jest tests for cache miss, outage fallback, and decision behavior. | Must |
 
 ### 5.5 Usability Requirements
 
@@ -423,7 +473,7 @@ flowchart LR
 
 | ID | Requirement | Measure / How Verified | Priority |
 |---|---|---|---|
-| **NFR-009** | Shared scoring constants, feature names, and Isolation Forest normalization shall reside in a single package (`fraud_ml_core`) with unit tests. | `unittest fraud_ml_core/test_scoring.py` (5/5 pass) | Must |
+| **NFR-009** | Shared scoring constants, feature names, and Isolation Forest normalization shall reside in a single package (`fraud_ml_core`) with unit tests. | Python unit tests; score calibration is separately assessed under NFR-004. | Must |
 | **NFR-010** | Node.js backend shall support multi-core clustering (`cluster.js`) and asynchronous BullMQ job queues (`queueWorker.js`). | Startup script & architecture inspection | Should |
 
 ---
@@ -432,15 +482,21 @@ flowchart LR
 
 | Data Entity | Description | Key Attributes |
 |---|---|---|
-| `Users` | Registered users and risk profiles | `id`, `name`, `email`, `password_hash`, `current_risk_score`, `failed_login_attempts` |
-| `Transactions` | Financial transactions and telemetry metadata | `id`, `user_id`, `amount`, `currency`, `merchant_name`, `category`, `ip_address`, `device_id`, `created_at` |
-| `FraudAnalysis` | ML & APP risk assessments per transaction | `id`, `transaction_id`, `fraud_probability`, `is_fraud`, `model_used`, `risk_factors`, `explanation`, `user_label` |
+| `Users` | Registered users, role, and risk profiles | `id`, `name`, `email`, `password_hash`, `role` (`customer`, `analyst`, `admin`), `current_risk_score`, `failed_login_attempts` |
+| `Transactions` | Financial transactions, telemetry, and settlement lifecycle | `id`, `user_id`, `amount`, `currency`, `merchant_name`, `category`, `settlement_status`, `deleted_at`, `deleted_by`, `created_at` |
+| `FraudAnalysis` | ML & APP risk assessments per transaction | `id`, `transaction_id`, `fraud_probability` (legacy column name; currently an uncalibrated score index), `is_fraud`, `model_used`, `risk_factors`, `explanation`, `user_label` |
 | `FraudAlerts` / `Alerts` | Pending/resolved fraud notifications | `id`, `transaction_id`, `severity`, `status`, `message` |
 | `SpendingPatterns` | Per-user category spend baselines | `id`, `user_id`, `category`, `avg_transaction_amount`, `transaction_count` |
 | `MerchantRegistry` | Trusted/blocked merchant reputation table | `name`, `trust_score`, `is_verified`, `is_blocked`, `report_count` |
 | `BlacklistedAccounts` | User-reported fraudulent accounts/wallets | `account_number`, `type`, `reason`, `report_count` |
+| `FraudTargetReports` | Deduplicated user reports requiring analyst/admin review | `target_type`, `target_identifier`, `reporter_id`, `status`, `reviewed_by` |
+| `FraudTargetReportAttempts` | Shared per-reporter report-request timestamps for rolling-window limits | `reporter_id`, `created_at` |
+| `CoolingOffHolds` | Durable APP cooling-off lifecycle and user decisions | `user_id`, `transaction_id`, `status`, `unlock_at`, `expires_at`, `answers`, `resolved_at` |
+| `TransactionIdempotency` | Durable transaction-submission replay protection | `user_id`, `idempotency_key`, `request_hash`, `status`, `response_status`, `response_body` |
+| `ApiRateLimitBuckets` | Shared per-route/per-client rate-limit counters | `bucket_key`, `hits`, `reset_at` |
+| `TransactionAuditEvents` | Append-only audit records for user-initiated transaction deletion | `transaction_id`, `actor_user_id`, `event_type`, `event_data`, `created_at` |
 
-**Data retention, backup and privacy:** Relational data is hosted on managed PostgreSQL with SSL (`sslmode=require`), transient cooling-off holds expire after 15 minutes in Redis/memory, and passwords are never stored in plaintext.
+**Data retention, backup and privacy:** Relational data, including cooling-off holds, target reports, and transaction settlement state, is hosted on PostgreSQL with SSL (`sslmode=require`). Unanswered holds are automatically cancelled after the 15-minute response window; Redis/in-memory cache is optional and non-authoritative. Target identifiers and report reasons may contain sensitive data and require access control, retention, and deletion policies. Passwords are never stored in plaintext.
 
 ---
 
@@ -448,6 +504,7 @@ flowchart LR
 - `README.md` and `FRAUD_AI_IMPROVED_README.md` (system setup and startup guide).
 - `POSTMAN_TEST_GUIDE.md` (API endpoint testing walkthrough).
 - `docs/SRS_FAST_NUCES.md` and `docs/SDS_FAST_NUCES.md` (requirements and design specifications).
+- `docs/SUPERVISOR_GAP_STATUS.md` (12-issue mitigation status, evidence caveats, and release blockers).
 
 ---
 
@@ -456,9 +513,12 @@ flowchart LR
 | Req. ID | Acceptance Criterion | Verification Method |
 |---|---|---|
 | FR-004, FR-005 | Given a transaction payload, `ml_service:5001/score` and `ai-engine:5002/score` both apply `0.5/0.7` thresholds and return `APPROVE`/`REVIEW`/`BLOCK` consistently. | Automated Python endpoint test |
-| FR-007 | Given held-out Pakistan Mule Network accounts, `mule_xgb_model` achieves `>= 99%` recall and `0%` FPR on `kameti`/`remittance`/`merchant`. | `train_mule_model.py` & `/score-mule` test |
-| FR-009, FR-010 | Given an active call + RAT telemetry transaction, `appScamService` triggers `coolingOff.required = true`, blocks premature `CONFIRM` (`409`), and permits `CANCEL`. | Jest suite (`appScamAndMule.test.js`) |
-| FR-006, FR-008 | Given mocked DB/ML failures, `fraudService` degrades gracefully and `clusterMuleRing` groups 2-hop linked accounts. | Jest suite (`npm test`, 95/95 passing) |
+| FR-007 | Mule-model quality claims are accepted only after source, labels, graph/entity leakage, and a reproducible temporally independent evaluation are reviewed. | Evaluation artifact and data-provenance review; historical metric claims are unverified. |
+| FR-009, FR-010 | Given scam-context evidence, the service creates a durable PostgreSQL workflow hold, rejects premature `CONFIRM` (`409`), and permits `CANCEL`; the API does not claim that external funds are held. Client-asserted device/call context is labelled unverified. | Jest suite plus PostgreSQL integration test before deployment. |
+| FR-006, FR-008 | Given mocked DB/ML failures, fallback returns at least `REVIEW` and `clusterMuleRing` groups linked accounts. | Focused Jest tests; not a production availability test. |
+| FR-016, FR-017 | Duplicate reports by one user do not count as separate consensus and pending reports require privileged review. Client telemetry and call/contact/VPN assertions do not drive APP score or hold decisions. | Jest tests plus applied migration verification. |
+| FR-018, NFR-019 | Customer tokens cannot access analyst/admin metrics, verification, report-review, intelligence, or SAR routes; analyst/admin tokens can access permitted routes. Self-registration cannot assign a privileged role. | Route-level Jest authorization tests and a database role-migration check. |
+| NFR-020..NFR-028 | Code-level profile privacy, configured CORS/proxy/rate limits, namespaced cache operations, soft-delete/audit event, APP trust boundaries, Karachi time, and socket cleanup are implemented; settlement remains simulated. | Targeted tests are present; PostgreSQL migrations/integration and production deployment configuration remain unverified. |
 
 ---
 
@@ -468,24 +528,36 @@ flowchart LR
 |---|---|---|---|---|---|
 | FR-001, FR-002 | UC-USER-01 | SDS §5.2, §5.5.2, §5.6 | TC-AUTH-01 | Implemented | Must |
 | FR-003 | UC-USER-02 | SDS §5.2, §5.5.2 | TC-TX-01 | Implemented | Must |
-| FR-004, FR-005 | UC-USER-02 | SDS §5.4 (`fraud_ml_core`) | TC-ML-01 | Verified (25/25) | Must |
+| FR-004, FR-005 | UC-USER-02 | SDS §5.4 (`fraud_ml_core`) | TC-ML-01 | Implemented; empirical quality/calibration pending | Must |
 | FR-006 | UC-USER-02 | SDS §4, §5.2 (`mlService`) | TC-FRAUD-03 | Verified (Jest) | Must |
-| FR-007, FR-008 | UC-USER-02 | SDS §5.4 (`muleGraphService`) | TC-MULE-01..03 | Verified (Jest + Python) | Must |
-| FR-009, FR-010 | UC-USER-02, UC-USER-03 | SDS §5.3.2, §5.3.3, §5.4 (`appScamService`) | TC-APP-01..03 | Verified (Jest) | Must |
+| FR-007, FR-008 | UC-USER-02 | SDS §5.4 (`muleGraphService`) | TC-MULE-01..03 | Code present; independent model validation pending | Must |
+| FR-009, FR-010 | UC-USER-02, UC-USER-03 | SDS §5.3.2, §5.3.3, §5.4 (`appScamService`) | TC-APP-01..03 | Unit tested; PostgreSQL integration pending | Must |
 | FR-011 | UC-USER-04 | SDS §5.4 (`ai-engine`) | TC-SCAN-01..02 | Verified (Python) | Must |
 | FR-012, FR-013, FR-014 | UC-ANALYST-01, UC-ANALYST-02 | SDS §5.2, §5.5.2 | TC-FRAUD-04..06 | Implemented | Must/Should |
-| FR-015 | UC-ANALYST-01 | SDS §5.4 (PSI / Silo Benchmark) | TC-DRIFT-01 | Verified (`metrics`) | Should |
-| NFR-001..NFR-003 | UC-USER-02, UC-USER-04 | SDS §3.3, §5.4 | TC-PERF-01 | Benchmarked | Must |
-| NFR-004..NFR-010 | All | SDS §5.6, §7 | TC-SEC-01, TC-CORE-01 | Verified | Must/Should |
+| FR-015 | UC-ANALYST-01 | SDS §5.4 (feature PSI/KS) | TC-DRIFT-01 | Feature shift only; concept-drift monitoring incomplete | Should |
+| FR-016, FR-017 | UC-ANALYST-01, UC-USER-02 | SDS §5.6 | TC-REPORT-01, TC-TELEMETRY-01 | Report code present; PostgreSQL migrations pending; client assertions do not drive APP score | Must |
+| FR-018, NFR-019 | UC-ANALYST-01 | SDS §5.6 (`authorizeRoles`) | TC-RBAC-01 | Code and route tests present; role migration/application and deployment identity setup pending | Must |
+| NFR-001..NFR-003 | UC-USER-02, UC-USER-04 | SDS §3.3, §5.4 | TC-PERF-01 | Historical test-client numbers only; end-to-end benchmark pending | Should |
+| NFR-004 | All | SDS §5.4 | TC-ML-EVAL-01 | Requires documented data and reproducible temporal evaluation | Must |
+| NFR-005..NFR-019 | All | SDS §5.6, §7 | TC-SEC-01, TC-RBAC-01, TC-CORE-01 | Partial; model evaluation, drift/label monitoring, distributed limits, attestation, role migration, deployment configuration, and PostgreSQL migration checks remain | Must/Should |
+| NFR-020..NFR-028 | All | SDS §5.6–5.7 | TC-SEC-02..08 | Code controls implemented; PostgreSQL migration/integration and production proxy/origin configuration remain open; settlement is simulated | Must/Should |
 
 ---
 
 ## References
 [1] IEEE Std 830-1998, *IEEE Recommended Practice for Software Requirements Specifications*.  
-[2] Payment Systems Regulator (UK), *PS24/7 Faster Payments APP Scams Reimbursement Requirement*, 2024. [Online]. Available: https://www.psr.org.uk/  
+[2] Payment Systems Regulator (UK), PS23/3 and PS23/4 (50:50 reimbursement design) and PS24/7 (maximum reimbursement cap), UK-specific. These are analogies, not Pakistani requirements. [Online]. Available: https://www.psr.org.uk/
 [3] A. Dal Pozzolo et al., "Credit Card Fraud Detection: A Realistic Modeling and a Novel Learning Strategy," *IEEE TNNLS*, 2018.  
 [4] S. Ahsan, *Pakistan Financial Mule Network Dataset*, Kaggle, MIT License. [Online]. Available: https://www.kaggle.com/datasets/sarimahsan/pakistan-financial-mule-network  
-[5] FATF, *Combating End-to-End Illicit Financial Flows Linked to Scam Compounds*, 2026.  
+[5] SBP 2023 digital-fraud guidance and AML Act 2010 are cited as local context; primary-source text and applicability require qualified verification before this SRS is used for compliance claims.
+[6] S. M. Lundberg and S.-I. Lee, "A Unified Approach to Interpreting Model Predictions," NeurIPS, 2017; SHAP semantics in this project are limited to XGBoost log-odds contributions.
+[7] S. Sethi et al., PRODEM, ECML PKDD, 2025, pp. 265–281, DOI 10.1007/978-3-032-06118-8_16; referenced for label-maturity evaluation, not as evidence of this project's performance.
+[8] E. Altman et al., "Realistic Synthetic Financial Transactions for Anti-Money Laundering Models," NeurIPS 2023 Datasets and Benchmarks Track, DOI 10.52202/075280-1300. AMLworld is synthetic; it is not real-data validation. [Online]. Available: https://proceedings.neurips.cc/paper_files/paper/2023/hash/5f38404edff6f3f642d6fa5892479c42-Abstract.html
+[9] IEEE Computational Intelligence Society, "IEEE-CIS Fraud Detection," Kaggle competition overview. Candidate public real-world sourced transaction benchmark; verify provenance, license, labels, and task fit before use. [Online]. Available: https://www.kaggle.com/competitions/ieee-fraud-detection/overview
+[10] scikit-learn developers, "Probability calibration," User Guide. [Online]. Available: https://scikit-learn.org/stable/modules/calibration.html
+[11] OWASP GenAI Security Project, "LLM01:2025 Prompt Injection." [Online]. Available: https://genai.owasp.org/llmrisk/llm01-prompt-injection/
+[12] Google, "Play Integrity API overview." [Online]. Available: https://developer.android.com/google/play/integrity/overview
+[13] Apple, "Establishing your app's integrity." [Online]. Available: https://developer.apple.com/documentation/devicecheck/establishing-your-app-s-integrity
 
 ---
 
@@ -493,6 +565,14 @@ flowchart LR
 
 | Issue # | Open Issue / TBD | Owner | Target |
 |---|---|---|---|
-| 1 | Add internal API-key authentication between Node.js (`5000`) and Flask (`5001`/`5002`). | Backend Team | FYP-II Hardening |
-| 2 | Unify `Alerts` vs `FraudAlerts` table naming across `schema.sql` and migrations. | Backend Team | FYP-II Hardening |
-| 3 | Add live audio deepfake / voice-cloning check on `/scan-voice`. | AI Team | Future Release |
+| 1 | Apply/verify PostgreSQL migrations for user roles, cooling-off holds, transaction idempotency, user target reports, shared rate-limit buckets, and transaction soft-delete/audit; assign privileged roles through a trusted operator process and run integration tests against PostgreSQL. | Backend Team | Deployment prerequisite |
+| 2 | Obtain provenance-documented mature labels and run temporal/entity-disjoint evaluation, probability calibration, and threshold validation for each serving model. | ML Team | Before any performance claim or production use |
+| 3 | Verify Pakistani legal/regulatory requirements and all regulatory/acad. citations with qualified reviewers. | Supervisor / Compliance | Before claiming compliance |
+| 4 | Add platform-backed device attestation if telemetry is to influence risk; current mobile telemetry remains untrusted. | Mobile/Backend Team | Future Release |
+| 5 | Assess old Git history for leaked credentials and rotate any real credentials; this code change does not purge history. | Repository Owner | Security operations |
+| 6 | Unify `Alerts` vs `FraudAlerts` table naming across `schema.sql` and migrations. | Backend Team | FYP-II Hardening |
+| 7 | Add live audio deepfake / voice-cloning check on `/scan-voice`. | AI Team | Future Release |
+| 8 | Apply and verify shared rate-limit and transaction-audit migrations; configure production HTTP CORS/proxy settings and Redis namespace; test PostgreSQL-backed limits and clustered socket delivery. | Backend Team | Before public demo |
+| 9 | Verify soft-delete/audit trigger behavior and adopt an approved auditable retention/access policy; do not claim a statutory retention period without qualified verification. | Backend / Supervisor | Before real-data use |
+| 10 | Evaluate the limited APP phrase set and PKR topology thresholds against representative data; do not present uncalibrated rules as validated detection. | Backend / Product | Before interpreting APP outcomes |
+| 11 | Label settlement states as simulated; do not claim funds are blocked without a tested bank/processor integration. | Project Team | All presentations |

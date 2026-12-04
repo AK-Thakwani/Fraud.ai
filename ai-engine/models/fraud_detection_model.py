@@ -1,7 +1,4 @@
-"""
-Fraud Detection AI Model
-Python implementation of fraud detection machine learning model
-"""
+"""Legacy Random Forest prototype; the serving API uses ``train.py`` instead."""
 
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
@@ -47,12 +44,3 @@ class FraudDetectionModel:
         """Load model from file"""
         with open(filepath, 'rb') as f:
             return pickle.load(f)
-
-
-# TODO: Month 2
-# 1. Load training dataset
-# 2. Preprocess features
-# 3. Train multiple models (Random Forest, XGBoost, Logistic Regression)
-# 4. Evaluate models (accuracy, precision, recall, AUC-ROC)
-# 5. Create Flask/FastAPI server
-# 6. Integrate with backend API

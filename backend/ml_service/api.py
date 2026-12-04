@@ -13,6 +13,8 @@ from datetime import datetime
 import json
 import pickle
 import os
+import hmac
+import ipaddress
 import numpy as np
 import pandas as pd
 
@@ -37,12 +39,44 @@ logger = logging.getLogger(__name__)
 app = Flask(__name__)
 
 
+def _is_loopback_host(host):
+    normalized = str(host).strip().lower().strip("[]")
+    if normalized == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(normalized).is_loopback
+    except ValueError:
+        return False
+
+
+def validate_bind_config(host, api_key, environment=None):
+    environment = (environment or os.environ.get("APP_ENV") or os.environ.get("NODE_ENV") or "development").lower()
+    if not api_key and (environment == "production" or not _is_loopback_host(host)):
+        raise ValueError("INTERNAL_API_KEY is required for production or non-loopback ML service binds.")
+
+
+ML_HOST = os.environ.get("ML_HOST", "127.0.0.1")
+try:
+    validate_bind_config(ML_HOST, os.environ.get("INTERNAL_API_KEY"))
+except ValueError as exc:
+    raise RuntimeError(str(exc)) from exc
+
+
 @app.before_request
 def verify_internal_api_key():
-    """Require X-Internal-API-Key on non-health routes when INTERNAL_API_KEY is configured."""
+    """Require the shared service key except for local development and health checks."""
     expected_key = os.environ.get("INTERNAL_API_KEY")
-    if expected_key and request.path != "/health":
-        if request.headers.get("X-Internal-API-Key") != expected_key:
+    if request.path != "/health":
+        if expected_key:
+            supplied_key = request.headers.get("X-Internal-API-Key", "")
+            if not hmac.compare_digest(supplied_key, expected_key):
+                return jsonify({"error": "Unauthorized internal service request"}), 401
+        elif (
+            os.environ.get("APP_ENV", os.environ.get("NODE_ENV", "development")).lower() == "production"
+            or not _is_loopback_host(ML_HOST)
+            or not request.remote_addr
+            or not _is_loopback_host(request.remote_addr)
+        ):
             return jsonify({"error": "Unauthorized internal service request"}), 401
 
 # ================================================
@@ -586,4 +620,4 @@ if __name__ == '__main__':
     print(f"   GET   http://localhost:5001/debug/sample-score")
     print(f"\n📝 Metrics: Accuracy {fraud_model.metrics.get('xgboost', {}).get('accuracy', 0.9983):.2%} | AUC {fraud_model.metrics.get('xgboost', {}).get('auc', 0.88):.2%}")
     print("=" * 50)
-    app.run(host=os.environ.get('ML_HOST', '127.0.0.1'), port=5001, debug=False, threaded=True)
+    app.run(host=ML_HOST, port=5001, debug=False, threaded=True)

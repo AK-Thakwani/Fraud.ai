@@ -87,7 +87,7 @@ export function TransactionsPage() {
   };
 
   const getRiskLabel = (riskScore) => {
-    if (riskScore < 0.3) return 'Verified';
+    if (riskScore < 0.3) return 'Low score';
     if (riskScore < 0.7) return 'Review';
     return 'Blocked';
   };
@@ -96,7 +96,7 @@ export function TransactionsPage() {
     if (!transactions.length) return alert('No data to export.');
     
     // Create CSV headers
-    const headers = ['Transaction ID', 'Merchant', 'Amount', 'Date', 'Risk Score', 'Threat Level'];
+    const headers = ['Transaction ID', 'Merchant', 'Amount', 'Date', 'Risk Index', 'Prototype Decision Band'];
     const csvRows = [headers.join(',')];
     
     // Add rows
@@ -117,12 +117,10 @@ export function TransactionsPage() {
     window.URL.revokeObjectURL(url);
   };
 
-  // Live Stats for Footer
-  const liveStats = useMemo(() => ({
-    latency: (Math.random() * 5 + 12).toFixed(0),
-    confidence: (99.2 + Math.random() * 0.6).toFixed(1),
-    threatLevel: totalCount > 0 && transactions.some(t => t.riskScore > 0.8) ? 'Elevated' : 'Low'
-  }), [transactions, totalCount]);
+  const currentStats = useMemo(() => ({
+    highRiskIndexCount: transactions.filter((t) => Number(t.riskScore) >= 0.7).length,
+    loadedCount: transactions.length,
+  }), [transactions]);
 
   return (
     <Layout>
@@ -130,7 +128,7 @@ export function TransactionsPage() {
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
             <div>
               <h1 className="font-headline text-4xl font-bold tracking-tight text-on-background mb-2">Transaction History</h1>
-              <p className="text-on-surface-variant font-body">Monitoring global payment flows in real-time with Neural-Sentinel AI</p>
+              <p className="text-on-surface-variant font-body">Reviewing prototype risk indices for your transaction history</p>
             </div>
             <div className="flex items-center gap-3">
               <button 
@@ -173,7 +171,7 @@ export function TransactionsPage() {
               onClick={() => handleFilterChange('Verified')}
               className={`px-4 py-1.5 rounded-full font-semibold transition-colors ${filter === 'Verified' ? 'bg-primary text-on-primary-container shadow-[0_0_10px_rgba(121,227,255,0.2)]' : 'bg-surface-container text-on-surface-variant hover:text-on-surface'}`}
             >
-              Verified
+              Low score
             </button>
             <div className="h-6 w-[1px] bg-outline-variant/20 mx-2"></div>
             
@@ -207,33 +205,33 @@ export function TransactionsPage() {
         <div className="mt-10 grid grid-cols-1 md:grid-cols-3 gap-6">
           <article className="p-6 bg-surface-container-low border border-outline-variant/10 rounded-xl relative overflow-hidden group hover:bg-surface-container-high transition-all">
             <div className="flex items-center justify-between mb-4">
-              <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant font-bold">Latency</span>
+              <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant font-bold">Transactions loaded</span>
               <span className="material-symbols-outlined text-primary text-sm">speed</span>
             </div>
-            <div className="text-2xl font-headline font-bold text-on-surface">{liveStats.latency}ms <span className="text-[10px] text-primary align-top opacity-60">Avg Spike</span></div>
+            <div className="text-2xl font-headline font-bold text-on-surface">{currentStats.loadedCount}</div>
             <div className="absolute bottom-0 left-0 h-1 bg-primary w-1/3 opacity-20"></div>
           </article>
           
           <article className="p-6 bg-surface-container-low border border-outline-variant/10 rounded-xl group hover:bg-surface-container-high transition-all">
             <div className="flex items-center justify-between mb-4">
-              <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant font-bold">Model Confidence</span>
+              <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant font-bold">Calibration</span>
               <span className="material-symbols-outlined text-secondary text-sm">query_stats</span>
             </div>
-            <div className="text-2xl font-headline font-bold text-on-surface">{liveStats.confidence}%</div>
+            <div className="text-sm font-headline font-bold text-on-surface">Not independently validated</div>
           </article>
 
           <article className="p-6 bg-surface-container-low border border-outline-variant/10 rounded-xl group hover:bg-surface-container-high transition-all">
             <div className="flex items-center justify-between mb-4">
-              <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant font-bold">Current Threat Level</span>
-              <span className={`material-symbols-outlined text-sm ${liveStats.threatLevel === 'Elevated' ? 'text-error animate-pulse' : 'text-primary'}`}>
-                {liveStats.threatLevel === 'Elevated' ? 'warning' : 'verified_user'}
+              <span className="font-label text-[10px] uppercase tracking-widest text-on-surface-variant font-bold">High risk indices on current page</span>
+              <span className={`material-symbols-outlined text-sm ${currentStats.highRiskIndexCount ? 'text-error animate-pulse' : 'text-primary'}`}>
+                {currentStats.highRiskIndexCount ? 'warning' : 'query_stats'}
               </span>
             </div>
             <div className="flex items-center gap-3">
               <div className="h-1.5 flex-1 bg-surface-variant rounded-full overflow-hidden">
-                <div className={`h-full transition-all duration-1000 ${liveStats.threatLevel === 'Elevated' ? 'bg-error w-3/4' : 'bg-primary w-1/4'}`}></div>
+                <div className="h-full bg-error transition-all duration-1000" style={{ width: `${currentStats.loadedCount ? (currentStats.highRiskIndexCount / currentStats.loadedCount) * 100 : 0}%` }}></div>
               </div>
-              <span className={`text-xs font-bold uppercase tracking-widest ${liveStats.threatLevel === 'Elevated' ? 'text-error' : 'text-primary'}`}>{liveStats.threatLevel}</span>
+              <span className="text-xs font-bold uppercase tracking-widest">{currentStats.highRiskIndexCount}</span>
             </div>
           </article>
         </div>

@@ -8,8 +8,13 @@ require('dotenv').config();
 const db = require('./config/db');
 const errorHandler = require('./middleware/errorHandler');
 const logger = require('./utils/logger');
+const { startCoolingOffExpiryWorker } = require('./workers/coolingOffExpiryWorker');
+const { createCorsOptions, parseTrustProxy } = require('./config/httpSecurity');
+const { generalLimiter } = require('./middleware/rateLimiter');
 
 const app = express();
+const corsOptions = createCorsOptions(process.env);
+app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
 
 // ============================================
 // WEBSOCKET SETUP
@@ -17,10 +22,7 @@ const app = express();
 
 const server = http.createServer(app);
 const io = socketIO(server, {
-  cors: {
-    origin: process.env.FRONTEND_URL || 'http://localhost:3000',
-    methods: ['GET', 'POST']
-  },
+  cors: corsOptions,
   transports: ['websocket', 'polling']
 });
 
@@ -41,12 +43,13 @@ app.use(helmet());
 // Compression: Compress all responses
 app.use(compression());
 
-// CORS: Allow cross-origin requests
-app.use(cors());
+// CORS: Only configured browser origins are allowed.
+app.use(cors(corsOptions));
 
 // Body Parser: Parse JSON/URL-encoded
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use('/api', generalLimiter);
 
 // ============================================
 // API ROUTES
@@ -96,8 +99,10 @@ app.use(errorHandler);
 // ============================================
 
 const PORT = process.env.PORT || 5000;
+let coolingOffExpiryWorker;
 
 server.listen(PORT, '0.0.0.0', () => {
+  coolingOffExpiryWorker = startCoolingOffExpiryWorker();
   logger.info(`Server running on port ${PORT}`);
   logger.info(`Environment: ${process.env.NODE_ENV || 'development'}`);
   logger.info(`Health endpoints: /health, /health/live, /health/ready, /health/metrics`);
@@ -143,6 +148,10 @@ process.on('unhandledRejection', (reason, promise) => {
  */
 async function gracefulShutdown() {
   logger.info('Graceful shutdown in progress...');
+
+  if (coolingOffExpiryWorker) {
+    await coolingOffExpiryWorker.stop();
+  }
 
   // Step 1: Stop accepting new connections
   server.close(async () => {

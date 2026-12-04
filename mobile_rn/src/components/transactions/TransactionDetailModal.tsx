@@ -167,9 +167,9 @@ export default function TransactionDetailModal({ visible, transactionId, initial
 
   const getRiskLabel = (score: number, currentLabel?: string) => {
     if (currentLabel) return currentLabel;
-    if (score >= 0.7) return 'High Risk';
+    if (score >= 0.7) return 'High risk index';
     if (score >= 0.3) return 'Review Needed';
-    return 'Safe';
+    return 'Low risk index';
   };
 
   return (
@@ -185,7 +185,7 @@ export default function TransactionDetailModal({ visible, transactionId, initial
             <View style={styles.header}>
               <View>
                 <Text style={styles.auditTitle}>Audit Forensic Details</Text>
-                <Text style={styles.auditId}>NEURAL_HASH: {transactionId ? String(transactionId).slice(0, 8).toUpperCase() : 'LOCAL_SCAN'}</Text>
+                <Text style={styles.auditId}>TX REF: {transactionId ? String(transactionId).slice(0, 8).toUpperCase() : 'LOCAL_SCAN'}</Text>
               </View>
               <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
                 <MaterialIcons name="close" size={24} color="#94A3B8" />
@@ -195,7 +195,7 @@ export default function TransactionDetailModal({ visible, transactionId, initial
             {loading ? (
               <View style={styles.loaderContainer}>
                 <ActivityIndicator size="large" color="#4C51F7" />
-                <Text style={styles.loaderText}>Analyzing with Neural Engine...</Text>
+                <Text style={styles.loaderText}>Loading transaction analysis...</Text>
               </View>
             ) : details ? (
               <ScrollView 
@@ -210,7 +210,7 @@ export default function TransactionDetailModal({ visible, transactionId, initial
                   <Text style={styles.amountLarge}>${Number(details.amount).toFixed(2)}</Text>
                   <View style={[styles.probabilityBadge, { marginTop: 12 }]}>
                     <Text style={styles.probabilityValue}>
-                      {getRiskLabel(details.riskScore ?? 0, details.risk || details.recommendation)} {details.riskScore !== undefined ? `(${(details.riskScore * 100).toFixed(0)}%)` : ''}
+                      {getRiskLabel(details.riskScore ?? 0, details.risk || details.recommendation)} {details.riskScore !== undefined ? `(${(details.riskScore * 100).toFixed(0)}% index)` : ''}
                     </Text>
                   </View>
                 </View>
@@ -244,7 +244,7 @@ export default function TransactionDetailModal({ visible, transactionId, initial
                     <Text style={styles.aiTitle}>Neural Audit Summary</Text>
                     {details.risk_score !== undefined && (
                       <View style={styles.probabilityBadge}>
-                        <Text style={styles.probabilityValue}>{Math.round(details.risk_score * 100)}% Confidence</Text>
+                        <Text style={styles.probabilityValue}>{Math.round(details.risk_score * 100)}% risk index</Text>
                       </View>
                     )}
                   </View>
@@ -320,9 +320,16 @@ export default function TransactionDetailModal({ visible, transactionId, initial
                         }
 
                         // Extract Weight/Impact
-                        const weight = isObject ? (typeof factor[name] === 'number' ? factor[name] : (factor.weight || factor.score || factor.impact || 0.5)) : 0.5;
-                        const impact = isObject ? (factor.impactLabel || (Math.abs(weight) > 0.4 ? 'HIGH IMPACT' : 'MODERATE')) : 'DETECTED';
-                        const color = Math.abs(weight) > 0.3 ? '#FF716C' : '#00D9FF';
+                        const weight = isObject
+                          ? (typeof factor.impact === 'number'
+                            ? factor.impact
+                            : (typeof factor[name] === 'number' ? factor[name] : (factor.weight || factor.score || 0.5)))
+                          : 0.5;
+                        const isLogOdds = isObject && factor.impactUnit === 'log_odds';
+                        const impact = isLogOdds
+                          ? `${weight > 0 ? '+' : ''}${weight.toFixed(2)} LOG-ODDS`
+                          : (isObject ? (factor.impactLabel || (Math.abs(weight) > 0.4 ? 'HIGH IMPACT' : 'MODERATE')) : 'DETECTED');
+                        const color = weight > 0 ? '#FF716C' : '#00D9FF';
 
                         return (
                           <View key={index} style={styles.factorItem}>

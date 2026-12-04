@@ -1,10 +1,14 @@
 import React from 'react';
 import { LineChart } from 'react-native-chart-kit';
-import { Dimensions, View } from 'react-native';
+import { Dimensions, Text, View } from 'react-native';
 
 const screenWidth = Dimensions.get('window').width - 48; // padding
 
 export default function NeuralChart({ points = [80, 70, 90, 60, 40, 30] }: { points?: number[] }) {
+  if (points.length === 0) {
+    return <Text style={{ color: '#94A3B8', textAlign: 'center', padding: 16 }}>No risk-index history available.</Text>;
+  }
+
   const data = {
     labels: points.map(() => ''),
     datasets: [

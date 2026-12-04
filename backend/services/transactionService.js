@@ -9,13 +9,14 @@ const logger = require('../utils/logger');
 const addTransaction = async (userId, transactionData) => {
   try {
     const { amount, currency = 'USD', merchant_name, category, location, payment_type, ip_address, device_id } = transactionData;
+    const normalizedCurrency = String(currency).toUpperCase();
 
     const result = await db.query(
       `INSERT INTO Transactions 
         (user_id, amount, currency, merchant_name, category, location, payment_type, ip_address, device_id) 
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) 
        RETURNING *`,
-      [userId, amount, currency, merchant_name, category, location, payment_type, ip_address, device_id]
+      [userId, amount, normalizedCurrency, merchant_name, category, location, payment_type, ip_address, device_id]
     );
 
     const transaction = result.rows[0];
@@ -31,12 +32,57 @@ const addTransaction = async (userId, transactionData) => {
   }
 };
 
+const setSettlementStatus = async (transactionId, userId, requestedStatus) => {
+  const result = await db.query(
+    `UPDATE Transactions t
+     SET settlement_status = CASE
+       WHEN t.settlement_status IN (
+         'CANCELLED_BY_USER',
+         'CANCELLED_UNANSWERED',
+         'CONFIRMED_AFTER_COOLING_OFF',
+         'BLOCKED',
+         'SETTLED'
+       ) THEN t.settlement_status
+       WHEN EXISTS (
+         SELECT 1
+         FROM CoolingOffHolds h
+         WHERE h.transaction_id = t.id
+           AND h.user_id = t.user_id
+           AND h.status IN ('CANCELLED_UNANSWERED', 'EXPIRED')
+       ) THEN 'CANCELLED_UNANSWERED'
+       WHEN EXISTS (
+         SELECT 1
+         FROM CoolingOffHolds h
+         WHERE h.transaction_id = t.id
+           AND h.user_id = t.user_id
+           AND h.status = 'CANCELLED_BY_USER'
+       ) THEN 'CANCELLED_BY_USER'
+       WHEN EXISTS (
+         SELECT 1
+         FROM CoolingOffHolds h
+         WHERE h.transaction_id = t.id
+           AND h.user_id = t.user_id
+           AND h.status = 'PENDING_COOLING_OFF'
+       ) THEN CASE WHEN $3 = 'BLOCKED' THEN 'BLOCKED' ELSE 'HELD_COOLING_OFF' END
+       ELSE $3
+     END
+     WHERE t.id = $1 AND t.user_id = $2 AND t.deleted_at IS NULL
+     RETURNING settlement_status`,
+    [transactionId, userId, requestedStatus]
+  );
+
+  if (!result.rows.length) {
+    throw new Error('Transaction not found while updating settlement status');
+  }
+  return result.rows[0].settlement_status;
+};
+
 const getTransactions = async (userId, limit = 50, offset = 0, filter = 'All', search = '', sort = 'date_desc') => {
   try {
     let countQuery = 'SELECT COUNT(*) FROM Transactions t';
     let joinClause = 'LEFT JOIN FraudAnalysis fa ON t.id = fa.transaction_id';
     
-    const conditions = ['t.user_id = $1'];
+    const conditions = ['t.user_id = $1', 't.deleted_at IS NULL'];
     const params = [userId];
     let paramIdx = 2;
 
@@ -113,7 +159,7 @@ const getTransactionById = async (transactionId, userId) => {
          fa.explanation AS "explanation"
        FROM Transactions t
        LEFT JOIN FraudAnalysis fa ON t.id = fa.transaction_id
-       WHERE t.id = $1 AND t.user_id = $2`,
+       WHERE t.id = $1 AND t.user_id = $2 AND t.deleted_at IS NULL`,
       [transactionId, userId]
     );
 
@@ -167,22 +213,42 @@ const updateSpendingPattern = async (userId, category, amount) => {
 };
 
 const deleteTransaction = async (transactionId, userId) => {
+  const client = await db.connect();
   try {
-    const result = await db.query(
-      `DELETE FROM Transactions WHERE id = $1 AND user_id = $2 RETURNING id`,
+    await client.query('BEGIN');
+    const result = await client.query(
+      `UPDATE Transactions
+       SET deleted_at = CURRENT_TIMESTAMP, deleted_by = $2
+       WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
+       RETURNING id, deleted_at`,
       [transactionId, userId]
     );
-    if (result.rows.length === 0) return null;
+    if (result.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+
+    await client.query(
+      `INSERT INTO TransactionAuditEvents
+         (transaction_id, actor_user_id, event_type, event_data)
+       VALUES ($1, $2, 'USER_SOFT_DELETED', $3::jsonb)`,
+      [transactionId, userId, JSON.stringify({ deletedAt: result.rows[0].deleted_at })]
+    );
+    await client.query('COMMIT');
     logger.info('Transaction deleted', { transactionId, userId });
     return result.rows[0];
   } catch (err) {
+    await client.query('ROLLBACK');
     logger.error('Error in deleteTransaction service', err);
     throw err;
+  } finally {
+    client.release();
   }
 };
 
 module.exports = {
   addTransaction,
+  setSettlementStatus,
   getTransactions,
   getTransactionById,
   deleteTransaction,

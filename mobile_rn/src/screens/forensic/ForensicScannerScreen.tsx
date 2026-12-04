@@ -82,8 +82,8 @@ export default function ForensicScannerScreen() {
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.hero}>
           <MaterialIcons name="security" size={48} color="#00D9FF" />
-          <Text style={styles.title}>Neural Forensic Scanner</Text>
-          <Text style={styles.subtitle}>Audit any account before sending money</Text>
+          <Text style={styles.title}>Risk Signal Scanner</Text>
+          <Text style={styles.subtitle}>Scan messages and URLs; account lookups are not verified</Text>
         </View>
 
         <GlassCard style={styles.inputCard}>
@@ -136,12 +136,14 @@ export default function ForensicScannerScreen() {
                 </Text>
               </View>
               <Text style={styles.probText}>
-                {result.riskScore !== undefined ? (Number(result.riskScore) * 100).toFixed(0) : '0'}% Risk
+                {result.riskScore !== null && result.riskScore !== undefined && Number.isFinite(Number(result.riskScore))
+                  ? `${(Number(result.riskScore) * 100).toFixed(0)}% risk index`
+                  : 'Not verified'}
               </Text>
             </View>
 
             <View style={styles.findingBox}>
-              <Text style={styles.findingTitle}>AI FINDINGS</Text>
+              <Text style={styles.findingTitle}>SCAN FINDINGS</Text>
               <Text style={styles.findingBody}>{result.findings}</Text>
             </View>
 
@@ -162,7 +164,7 @@ export default function ForensicScannerScreen() {
         <View style={styles.privacyNotice}>
           <MaterialIcons name="lock" size={12} color="#475569" />
           <Text style={styles.privacyText}>
-            We audit public patterns and reputation databases. We do not store or share the numbers you scan.
+            Account, card, and wallet targets are not checked against authoritative reputation sources in this prototype. Avoid entering sensitive values.
           </Text>
         </View>
       </ScrollView>

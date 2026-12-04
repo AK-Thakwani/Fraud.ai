@@ -90,6 +90,9 @@ exports.getUserById = async (req, res, next) => {
     if (!id || isNaN(id)) {
       return sendError(res, 'Invalid user ID', 400);
     }
+    if (String(id) !== String(req.user.id)) {
+      return sendError(res, 'User not found', 404);
+    }
 
     const cacheKey = cacheService.CACHE_KEYS.USER_PROFILE(id);
 

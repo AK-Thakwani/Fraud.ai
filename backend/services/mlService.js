@@ -15,10 +15,16 @@ const logger = require('../utils/logger');
 const ML_API_URL = process.env.ML_API_URL || 'http://127.0.0.1:5001';
 const ML_API_TIMEOUT = 10000; // 10 second timeout
 
+const isProduction = () => (
+  (process.env.APP_ENV || process.env.NODE_ENV || 'development').toLowerCase() === 'production'
+);
+
 const internalHeaders = () => {
   const headers = { 'Content-Type': 'application/json' };
   if (process.env.INTERNAL_API_KEY) {
     headers['X-Internal-API-Key'] = process.env.INTERNAL_API_KEY;
+  } else if (isProduction()) {
+    throw new Error('INTERNAL_API_KEY is required in production');
   }
   return headers;
 };
@@ -75,7 +81,7 @@ exports.scoreBatch = async (transactions) => {
 
     const response = await axios.post(`${ML_API_URL}/score/batch`,
       { transactions },
-      { timeout: ML_API_TIMEOUT }
+      { timeout: ML_API_TIMEOUT, headers: internalHeaders() }
     );
 
     logger.info(`✅ Batch scored ${response.data.count} transactions`);
@@ -96,7 +102,8 @@ exports.scoreBatch = async (transactions) => {
 exports.getModelMetrics = async () => {
   try {
     const response = await axios.get(`${ML_API_URL}/metrics`, {
-      timeout: 5000
+      timeout: 5000,
+      headers: internalHeaders()
     });
 
     logger.info(`✅ Retrieved model metrics`);
@@ -135,7 +142,7 @@ exports.checkHealth = async () => {
 function fallbackScore(tx) {
   logger.warn(`⚠️  Using fallback rule-based scoring for TX ${tx.transactionId}`);
 
-  let riskScore = 0.2; // Start with low risk
+  let riskScore = 0.5; // An unavailable model must not silently approve a transaction.
 
   // Amount deviation (weight: 0.3)
   const userAvg = tx.user_avg_amount || tx.amount;
@@ -173,7 +180,7 @@ function fallbackScore(tx) {
     transactionId: tx.transactionId,
     riskScore,
     isFraud: recommendation === 'BLOCK',
-    confidence: 0.5, // Lower confidence for fallback
+    confidence: 0.0,
     explanation: '⚠️ Fallback scoring (ML API unavailable)',
     recommendation,
     processingTime: 10,

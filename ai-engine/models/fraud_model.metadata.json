@@ -1,0 +1,31 @@
+{
+  "class_labels": [
+    0,
+    1
+  ],
+  "exported_with": {
+    "python": "3.12.10",
+    "xgboost": "3.4.1"
+  },
+  "feature_names": [
+    "amount",
+    "hour_of_day",
+    "day_of_week",
+    "is_weekend",
+    "user_avg_amount",
+    "user_transaction_count",
+    "user_days_active",
+    "user_failed_attempts",
+    "merchant_risk_score",
+    "category_risk",
+    "location_change",
+    "new_merchant",
+    "new_device",
+    "amount_deviation",
+    "velocity_score"
+  ],
+  "n_features": 15,
+  "sha256": "dbe1636ee04d47d5382837f6794dfbe957a3ed6fc175147b98b6a965599a4740",
+  "source_sha256": "4ac0b3bb10129dce849aa1a71b24a4341d714a9588a523d54c4ee27f35406a51",
+  "source_training_runtime": "unknown; legacy artifact contains no provenance"
+}

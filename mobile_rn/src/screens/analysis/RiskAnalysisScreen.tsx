@@ -63,35 +63,29 @@ export default function RiskAnalysisScreen() {
   const { token } = useContext(AuthContext);
   const { transactions } = useContext(WebSocketContext);
   const [loading, setLoading] = useState(true);
-  const [metrics, setMetrics] = useState<any>(null);
   const [riskCatalysts, setRiskCatalysts] = useState<any[]>([]);
   
   const fadeAnim = React.useRef(new Animated.Value(0)).current;
 
-  // Real-time calculation of metrics based on ACTUAL user data
   const calculatedMetrics = useMemo(() => {
     if (transactions.length === 0) return null;
 
     const totalRisk = transactions.reduce((acc, t) => acc + (t.riskScore || 0), 0);
     const avgRisk = totalRisk / transactions.length;
-    const integrity = Math.max(0, 100 - (avgRisk * 100));
+    const averageRiskIndex = avgRisk * 100;
     
     const highRiskCount = transactions.filter(t => (t.riskScore || 0) > 0.7).length;
-    const verifiedCount = transactions.filter(t => (t.riskScore || 0) < 0.3).length;
+    const lowScoreCount = transactions.filter(t => (t.riskScore || 0) < 0.3).length;
     
     const anomalyRate = (highRiskCount / transactions.length) * 100;
-    const trustVelocity = (verifiedCount / transactions.length) * 10;
-
-    const defenseTier = integrity > 90 ? 'ELITE' : integrity > 70 ? 'SECURE' : 'VULNERABLE';
 
     return {
-      integrity: integrity.toFixed(1),
+      averageRiskIndex: averageRiskIndex.toFixed(1),
       anomalyRate: anomalyRate.toFixed(3) + '%',
-      accuracy: (metrics?.performance?.accuracy * 100 || 99.4).toFixed(1) + '%',
-      trustVelocity: trustVelocity.toFixed(1) + '/10',
-      defenseTier
+      lowScoreRate: ((lowScoreCount / transactions.length) * 100).toFixed(1) + '%',
+      transactionCount: String(transactions.length)
     };
-  }, [transactions, metrics]);
+  }, [transactions]);
 
   useEffect(() => {
     fetchMetrics();
@@ -109,8 +103,6 @@ export default function RiskAnalysisScreen() {
       });
       if (response.data.success) {
         const data = response.data.data;
-        setMetrics(data);
-        
         const importance = data.performance?.feature_importance || {};
         const mapped = Object.entries(importance)
           .map(([name, weight]: [string, any]) => ({
@@ -136,14 +128,14 @@ export default function RiskAnalysisScreen() {
       .slice(0, 3);
   }, [transactions]);
 
-  const riskScore = calculatedMetrics?.integrity || 'CALIBRATING...';
-  const riskColor = !calculatedMetrics ? '#64748B' : Number(riskScore) > 90 ? '#00D9FF' : Number(riskScore) > 70 ? '#FACC15' : '#FF716C';
+  const riskScore = calculatedMetrics?.averageRiskIndex || 'N/A';
+  const riskColor = !calculatedMetrics ? '#64748B' : Number(riskScore) < 30 ? '#00D9FF' : Number(riskScore) < 70 ? '#FACC15' : '#FF716C';
 
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color="#00D9FF" />
-        <Text style={styles.loadingText}>Synthesizing Neural Data...</Text>
+        <Text style={styles.loadingText}>Loading risk analysis...</Text>
       </View>
     );
   }
@@ -155,10 +147,10 @@ export default function RiskAnalysisScreen() {
         colors={['#0F172A', '#020617']}
         style={styles.background}
       />
-      <Header showBack onBack={() => navigation.goBack()} title="FORENSIC BRAIN" />
+      <Header showBack onBack={() => navigation.goBack()} title="RISK ANALYSIS" />
       
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        {/* Neural Risk Center */}
+        {/* Risk score summary */}
         <Animated.View style={[styles.neuralHeader, { opacity: fadeAnim }]}>
           <View style={styles.gaugeContainer}>
             <View style={[styles.gaugeOuter, { borderColor: riskColor + '40' }]}>
@@ -166,7 +158,7 @@ export default function RiskAnalysisScreen() {
                 <Text style={[styles.scoreValue, { color: riskColor, fontSize: calculatedMetrics ? 24 : 10 }]}>
                   {riskScore}{calculatedMetrics ? '%' : ''}
                 </Text>
-                <Text style={styles.scoreLabel}>INTEGRITY</Text>
+                <Text style={styles.scoreLabel}>AVG RISK INDEX</Text>
               </View>
               {calculatedMetrics && (
                 <>
@@ -178,55 +170,52 @@ export default function RiskAnalysisScreen() {
           </View>
           
           <View style={styles.headerInfo}>
-            <View style={styles.modelBadge}>
-              <Text style={styles.modelBadgeText}>NEURAL MODEL V4.8 • SHAP ACTIVE</Text>
-            </View>
-            <Text style={styles.headerTitle}>Neural Forensic Scan</Text>
+            <Text style={styles.headerTitle}>Risk score overview</Text>
             <Text style={styles.headerSubtitle}>
-              {calculatedMetrics ? 'Real-time pattern deciphering active' : 'Waiting for initial transaction data...'}
+              {calculatedMetrics ? 'Summary of the available transaction scores' : 'No transaction score data available'}
             </Text>
           </View>
         </Animated.View>
 
-        {/* Forensic Metrics Grid */}
+        {/* Transaction score summary */}
         <View style={styles.metricsGrid}>
           <View style={styles.metricsRow}>
             <IntelligenceMetric 
-              label="Detection Accuracy" 
-              value={calculatedMetrics?.accuracy || 'INITIALIZING'} 
+              label="Average risk index"
+              value={calculatedMetrics ? `${calculatedMetrics.averageRiskIndex}%` : 'N/A'}
               icon="shield-check-outline" 
               color="#00D9FF" 
             />
             <IntelligenceMetric 
-              label="Active Defense" 
-              value={calculatedMetrics?.defenseTier || "STANDBY"} 
+              label="High-score share (>70)"
+              value={calculatedMetrics?.anomalyRate || 'N/A'}
               icon="security" 
-              color={calculatedMetrics?.defenseTier === 'VULNERABLE' ? '#FF716C' : '#38BDF8'} 
+              color="#00D9FF"
             />
           </View>
           <View style={styles.metricsRow}>
             <IntelligenceMetric 
-              label="Anomaly Rate" 
-              value={calculatedMetrics?.anomalyRate || '0.000%'} 
+              label="Transactions scored"
+              value={calculatedMetrics?.transactionCount || 'N/A'}
               icon="pulse" 
               color="#FACC15" 
             />
             <IntelligenceMetric 
-              label="Trust Velocity" 
-              value={calculatedMetrics?.trustVelocity || "N/A"} 
+              label="Low-score share (<30)"
+              value={calculatedMetrics?.lowScoreRate || 'N/A'}
               icon="chart-line" 
               color="#10B981" 
             />
           </View>
         </View>
 
-        {/* Risk Catalysts Section */}
+        {/* Feature weights */}
         <GlassCard style={styles.sectionCard}>
           <View style={styles.sectionHeader}>
             <View>
-              <Text style={styles.sectionTitle}>NEURAL WEIGHTS</Text>
+              <Text style={styles.sectionTitle}>FEATURE WEIGHTS</Text>
               <Text style={styles.sectionSubtitle}>
-                {riskCatalysts.length > 0 ? 'Primary Risk Catalysts' : 'Analyzing forensic markers...'}
+                {riskCatalysts.length > 0 ? 'Weights reported by the AI metrics endpoint' : 'No feature weights available'}
               </Text>
             </View>
             <View style={styles.aiBadge}>
@@ -266,12 +255,12 @@ export default function RiskAnalysisScreen() {
           </View>
         )}
 
-        {/* Neural Topology */}
+        {/* Illustrative visualization */}
         <GlassCard style={styles.topologyCard}>
           <View style={styles.sectionHeader}>
             <View>
-              <Text style={styles.sectionTitle}>NEURAL TOPOLOGY</Text>
-              <Text style={styles.sectionSubtitle}>Pattern Clustering View</Text>
+              <Text style={styles.sectionTitle}>ILLUSTRATIVE NODE LAYOUT</Text>
+              <Text style={styles.sectionSubtitle}>Not a live model or clustering output</Text>
             </View>
           </View>
           <View style={styles.topologyContainer}>
@@ -282,21 +271,21 @@ export default function RiskAnalysisScreen() {
                   style={[
                     styles.topologyNode, 
                     { 
-                      opacity: Math.random() * 0.5 + 0.1,
-                      backgroundColor: Math.random() > 0.9 ? '#FF716C' : '#00D9FF'
+                      opacity: 0.25 + (i % 4) * 0.15,
+                      backgroundColor: i % 7 === 0 ? '#FF716C' : '#00D9FF'
                     }
                   ]} 
                 />
               ))}
             </View>
             <View style={styles.topologyOverlay}>
-               <Text style={styles.topologyText}>REAL-TIME CLUSTERING ACTIVE</Text>
+               <Text style={styles.topologyText}>DECORATIVE VISUALIZATION</Text>
             </View>
           </View>
         </GlassCard>
 
         <View style={styles.footer}>
-          <Text style={styles.footerText}>SECURED BY FRAUD.AI NEURAL SENTINEL</Text>
+          <Text style={styles.footerText}>Risk indicators are not calibrated probabilities.</Text>
         </View>
       </ScrollView>
     </View>

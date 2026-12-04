@@ -6,12 +6,12 @@ const biometricsMiddleware = require('../middleware/biometricsMiddleware');
 const { addTransaction, getTransactions, getTransactionById, deleteTransaction, processISO20022Transaction } = require('../controllers/transactionController');
 
 // @route   POST api/transactions
-// @desc    Add a new transaction
+// @desc    Add a transaction; Idempotency-Key optionally protects client retries
 // @access  Private
 router.post('/', authMiddleware, biometricsMiddleware, asyncHandler(addTransaction));
 
 // @route   POST api/transactions/iso20022
-// @desc    Ingest ISO 20022 pacs.008 XML payment message directly
+// @desc    Ingest ISO 20022 pacs.008 XML; Idempotency-Key optionally protects retries
 // @access  Private
 router.post('/iso20022', authMiddleware, asyncHandler(processISO20022Transaction));
 

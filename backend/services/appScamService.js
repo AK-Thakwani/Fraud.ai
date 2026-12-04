@@ -6,33 +6,42 @@
  */
 
 const cacheService = require('./cacheService');
+const holdRepository = require('../repositories/holdRepository');
 const logger = require('../utils/logger');
+
+const HOLD_EXPIRY_SECONDS = 15 * 60;
 
 const VISHING_KEYWORDS = [
   'safe account',
   'fraud department',
   'verify otp',
   'security code',
-  'urgent',
-  'police',
-  'irs',
-  'hmrc',
-  'suspended',
-  'immediately',
   'do not tell',
+  'urgent transfer',
+  'police investigation',
+  'account suspended',
+  'transfer immediately',
+  'otp share karo',
+  'code batao',
+  'kisi ko mat batana',
+  'foran transfer karo',
 ];
 
 const LURE_KEYWORDS = [
   'guaranteed return',
-  'double your',
-  'crypto',
+  'double your money',
+  'crypto investment',
+  'crypto trading fee',
   'task fee',
-  'commission',
-  'job offer',
-  'whatsapp',
-  'telegram',
-  'gift card',
-  'investment',
+  'pay commission',
+  'job offer fee',
+  'gift card payment',
+  'investment scheme',
+  'investment fee',
+  'profit guarantee',
+  'paisa double',
+  'job ke liye fee',
+  'pehle fee jama karo',
 ];
 
 const RAT_KEYWORDS = ['anydesk', 'teamviewer', 'quickassist', 'screen share', 'remote support'];
@@ -60,7 +69,26 @@ const QUESTIONS_BY_TYPOLOGY = {
   ],
 };
 
-const containsAny = (text, keywords) => keywords.some((kw) => text.includes(kw));
+const normalizePhrase = (text) => String(text || '')
+  .toLocaleLowerCase()
+  .replace(/[^\p{L}\p{N}]+/gu, ' ')
+  .trim();
+
+const containsAny = (text, keywords) => {
+  const normalized = ` ${normalizePhrase(text)} `;
+  return keywords.some((keyword) => {
+    const phrase = normalizePhrase(keyword);
+    return phrase && normalized.includes(` ${phrase} `);
+  });
+};
+
+const getKarachiHour = (date = new Date()) => Number(
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Karachi',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).format(date)
+);
 
 /**
  * Evaluate APP social-engineering coercion risk & PSR 50:50 expected loss.
@@ -71,44 +99,28 @@ const containsAny = (text, keywords) => keywords.some((kw) => text.includes(kw))
  */
 const evaluateAppScamRisk = (tx = {}, context = {}) => {
   const amount = Math.max(0, parseFloat(tx.amount) || 0);
+  const currency = String(tx.currency || 'USD').toUpperCase();
   const biometricsRisk = context.biometricsRisk || { score: 0, flags: [], hasCoercionRisk: false };
   const msgText = String(tx.contextMessage || '').toLowerCase();
-  const merchantText = String(tx.merchant_name || '').toLowerCase();
-  const combinedText = `${msgText} ${merchantText}`.trim();
 
   let coercionScore = 0;
   const signals = [];
 
-  if (tx.is_on_call) {
-    coercionScore += 0.28;
-    signals.push('Active phone call detected during transfer initiation');
+  const clientSignalSupplied = ['is_on_call', 'is_in_contacts', 'is_vpn']
+    .some((key) => Object.prototype.hasOwnProperty.call(tx, key));
+  if (clientSignalSupplied || (biometricsRisk.flags || []).length > 0) {
+    signals.push('Client-reported device/call context is unverified and was not used as a scoring signal');
   }
 
-  if ((biometricsRisk.score || 0) > 0) {
-    const bioContribution = Math.min(0.45, Number(biometricsRisk.score));
-    coercionScore += bioContribution;
-    signals.push(...(biometricsRisk.flags || ['Behavioral coercion telemetry flagged']));
-  }
-
-  if (tx.is_in_contacts === false && tx.is_new_merchant !== false) {
-    coercionScore += 0.12;
-    signals.push('Recipient is outside user trusted contacts');
-  }
-
-  if (tx.is_vpn) {
-    coercionScore += 0.10;
-    signals.push('Anonymized VPN/proxy network active during payment');
-  }
-
-  const hour = typeof context.hour === 'number' ? context.hour : new Date().getHours();
+  const hour = typeof context.hour === 'number' ? context.hour : getKarachiHour();
   if (hour >= 1 && hour <= 5) {
     coercionScore += 0.08;
     signals.push('High-risk overnight transfer window (01:00-05:00)');
   }
 
-  const hasRatKeyword = containsAny(combinedText, RAT_KEYWORDS);
-  const hasVishingKeyword = containsAny(combinedText, VISHING_KEYWORDS);
-  const hasLureKeyword = containsAny(combinedText, LURE_KEYWORDS);
+  const hasRatKeyword = containsAny(msgText, RAT_KEYWORDS);
+  const hasVishingKeyword = containsAny(msgText, VISHING_KEYWORDS);
+  const hasLureKeyword = containsAny(msgText, LURE_KEYWORDS);
 
   if (context.msgResult && context.msgResult.riskScore > 0.45) {
     coercionScore += 0.25;
@@ -126,10 +138,10 @@ const evaluateAppScamRisk = (tx = {}, context = {}) => {
   coercionScore = Number(Math.min(0.99, coercionScore).toFixed(4));
 
   let typology = 'NONE';
-  if (hasRatKeyword || (biometricsRisk.flags || []).some((f) => f.toLowerCase().includes('remote access'))) {
+  if (hasRatKeyword) {
     typology = 'REMOTE_ACCESS_COERCION';
-  } else if (tx.is_on_call || hasVishingKeyword) {
-    typology = coercionScore >= 0.28 ? 'BANK_IMPERSONATION_VISHING' : 'NONE';
+  } else if (hasVishingKeyword) {
+    typology = 'BANK_IMPERSONATION_VISHING';
   } else if (hasLureKeyword || (context.urlResult && context.urlResult.riskScore > 0.5)) {
     typology = 'INVESTMENT_OR_JOB_LURE';
   } else if (coercionScore >= 0.35) {
@@ -140,17 +152,15 @@ const evaluateAppScamRisk = (tx = {}, context = {}) => {
   const expectedLoss = Number((amount * effectiveProbability).toFixed(2));
   const psr5050LiabilityShare = Number((expectedLoss * 0.5).toFixed(2));
 
-  const requiresCoolingOff =
-    coercionScore >= 0.45 ||
-    Boolean(biometricsRisk.hasCoercionRisk) ||
-    (Boolean(tx.is_on_call) && amount >= 200);
+  const requiresCoolingOff = coercionScore >= 0.45;
 
-  const holdSeconds = requiresCoolingOff ? (coercionScore >= 0.70 || amount >= 1000 ? 180 : 60) : 0;
+  const holdSeconds = requiresCoolingOff ? (coercionScore >= 0.50 ? 180 : 60) : 0;
   const unlockAt = requiresCoolingOff ? new Date(Date.now() + holdSeconds * 1000).toISOString() : null;
 
   return {
     coercionScore,
     typology,
+    currency,
     signals,
     expectedLoss,
     psr5050LiabilityShare,
@@ -169,6 +179,7 @@ const evaluateAppScamRisk = (tx = {}, context = {}) => {
 const createCoolingOffHold = async (userId, transactionId, assessment) => {
   if (!assessment?.coolingOff?.required || !userId || !transactionId) return null;
 
+  const createdAt = new Date();
   const holdRecord = {
     userId,
     transactionId,
@@ -178,24 +189,18 @@ const createCoolingOffHold = async (userId, transactionId, assessment) => {
     expectedLoss: assessment.expectedLoss,
     holdSeconds: assessment.coolingOff.holdSeconds,
     unlockAt: assessment.coolingOff.unlockAt,
-    createdAt: new Date().toISOString(),
+    expiresAt: new Date(createdAt.getTime() + HOLD_EXPIRY_SECONDS * 1000).toISOString(),
+    createdAt: createdAt.toISOString(),
   };
 
-  try {
-    await cacheService.set(
-      cacheService.CACHE_KEYS.COOLING_OFF(userId, transactionId),
-      holdRecord,
-      cacheService.CACHE_EXPIRY.COOLING_OFF
-    );
-  } catch (err) {
-    logger.warn(`Failed to cache cooling-off hold for TX ${transactionId}: ${err.message}`);
-  }
+  const persistedHold = await holdRepository.insertHold(holdRecord);
+  await updateHoldCache(userId, transactionId, persistedHold);
 
-  return holdRecord;
+  return persistedHold;
 };
 
 /**
- * Resolve an active cooling-off challenge after timer expiration or user cancellation.
+ * Resolve a cooling-off challenge; cancellation remains available after expiry.
  */
 const resolveCoolingOffHold = async (userId, transactionId, decision, answers = []) => {
   const normalizedDecision = String(decision || '').toUpperCase();
@@ -205,35 +210,33 @@ const resolveCoolingOffHold = async (userId, transactionId, decision, answers = 
     throw err;
   }
 
-  const key = cacheService.CACHE_KEYS.COOLING_OFF(userId, transactionId);
-  const hold = await cacheService.get(key);
-
-  if (!hold) {
-    const err = new Error('No active cooling-off hold found for this transaction');
-    err.statusCode = 404;
-    throw err;
-  }
-
-  if (normalizedDecision === 'CONFIRM') {
-    const remainingMs = new Date(hold.unlockAt).getTime() - Date.now();
-    if (remainingMs > 0) {
-      const remainingSeconds = Math.ceil(remainingMs / 1000);
-      const err = new Error(`Cooling-off period active. Please wait ${remainingSeconds}s before confirming.`);
-      err.statusCode = 409;
-      err.remainingSeconds = remainingSeconds;
-      throw err;
+  try {
+    const resolvedRecord = await holdRepository.resolveHold(
+      userId,
+      transactionId,
+      normalizedDecision,
+      answers
+    );
+    await updateHoldCache(userId, transactionId, resolvedRecord);
+    return resolvedRecord;
+  } catch (error) {
+    if (error.resolvedHold) {
+      await updateHoldCache(userId, transactionId, error.resolvedHold);
     }
+    throw error;
   }
+};
 
-  const resolvedRecord = {
-    ...hold,
-    status: normalizedDecision === 'CANCEL' ? 'CANCELLED_BY_USER' : 'CONFIRMED_AFTER_COOLING_OFF',
-    answers: Array.isArray(answers) ? answers : [],
-    resolvedAt: new Date().toISOString(),
-  };
-
-  await cacheService.set(key, resolvedRecord, cacheService.CACHE_EXPIRY.COOLING_OFF);
-  return resolvedRecord;
+const updateHoldCache = async (userId, transactionId, hold) => {
+  try {
+    await cacheService.set(
+      cacheService.CACHE_KEYS.COOLING_OFF(userId, transactionId),
+      hold,
+      cacheService.CACHE_EXPIRY.COOLING_OFF
+    );
+  } catch (err) {
+    logger.warn(`Failed to cache cooling-off hold for TX ${transactionId}: ${err.message}`);
+  }
 };
 
 module.exports = {

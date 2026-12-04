@@ -153,18 +153,6 @@ exports.resolveCoolingOff = async (req, res, next) => {
 
     const resolved = await appScamService.resolveCoolingOffHold(userId, transactionId, decision, answers);
 
-    if (resolved.status === 'CANCELLED_BY_USER') {
-      const db = require('../config/db');
-      await db.query(
-        `UPDATE FraudAnalysis
-         SET is_fraud = true,
-             flagged_reason = 'APP_SCAM_CANCELLED_IN_COOLING_OFF',
-             user_label = 'FRAUD'
-         WHERE transaction_id = $1`,
-        [transactionId]
-      ).catch((e) => logger.warn(`Cooling-off DB update skipped: ${e.message}`));
-    }
-
     sendSuccess(res, 'Cooling-off challenge resolved', resolved);
   } catch (err) {
     if (err.statusCode) {

@@ -14,6 +14,18 @@ exports.chat = async (req, res, next) => {
     if (!messages || !Array.isArray(messages)) {
       return sendError(res, 'Messages array is required', 400);
     }
+    if (
+      messages.length === 0 ||
+      messages.length > 20 ||
+      messages.some((message) =>
+        !message ||
+        !['user', 'assistant'].includes(message.role) ||
+        typeof message.content !== 'string' ||
+        message.content.length > 4000
+      )
+    ) {
+      return sendError(res, 'Messages must contain 1-20 user or assistant entries of at most 4000 characters', 400);
+    }
 
     if (!shouldStream) {
       const data = await aiService.streamChatCompletion(messages, { stream: false });
@@ -58,7 +70,7 @@ exports.chat = async (req, res, next) => {
 };
 
 /**
- * Verify a merchant using DeepSeek
+ * Return the merchant lookup's verified-source status
  * GET /api/ai/verify-merchant/:merchantName
  */
 exports.verifyMerchant = async (req, res, next) => {
@@ -77,11 +89,11 @@ exports.verifyMerchant = async (req, res, next) => {
     let audit = await cacheService.get(cacheKey);
     
     if (audit) {
-      logger.info(`💾 Cache hit for manual audit: ${merchantName}`);
+      logger.info('Cache hit for manual merchant audit');
       return res.status(200).json({ success: true, data: audit, cached: true });
     }
 
-    logger.info(`🔍 Performing manual DeepSeek audit for: ${merchantName}`);
+    logger.info('Performing manual merchant audit');
     audit = await verifyMerchant(merchantName);
     
     // Cache the result
@@ -122,7 +134,7 @@ exports.validateTarget = async (req, res, next) => {
       return sendError(res, 'Target and type are required', 400);
     }
 
-    logger.info(`🔍 Validating ${type} target: ${target}`);
+    logger.info(`Validating target type: ${type}`);
     const result = await aiService.validateForensicTarget(target, type);
     
     res.status(200).json({ success: true, data: result });
@@ -144,12 +156,12 @@ exports.scanUrl = async (req, res, next) => {
       return sendError(res, 'URL is required', 400);
     }
 
-    logger.info(`🌐 Scanning URL: ${url}`);
+    logger.info('Scanning submitted URL');
     const result = await aiService.scanUrl(url);
     
     // Map for frontend
     result.safetyRating = result.riskScore < 0.3 ? 'SAFE' : result.riskScore < 0.7 ? 'SUSPICIOUS' : 'DANGEROUS';
-    result.findings = `URL analysis indicates a ${result.category} pattern with ${Math.round(result.riskScore * 100)}% risk probability.`;
+    result.findings = `Prototype URL analysis returned a ${result.category} risk index of ${Math.round(result.riskScore * 100)}%. This score is not calibrated.`;
     
     res.status(200).json({ success: true, data: result });
   } catch (err) {
@@ -170,12 +182,12 @@ exports.scanMessage = async (req, res, next) => {
       return sendError(res, 'Message text is required', 400);
     }
 
-    logger.info(`💬 Scanning Message: ${message.substring(0, 30)}...`);
+    logger.info('Scanning submitted message');
     const result = await aiService.scanMessage(message);
     
     // Map for frontend
     result.safetyRating = result.riskScore < 0.3 ? 'SAFE' : result.riskScore < 0.7 ? 'SUSPICIOUS' : 'DANGEROUS';
-    result.findings = `Message analysis indicates a ${result.category} pattern with ${Math.round(result.riskScore * 100)}% risk probability.`;
+    result.findings = `Prototype message analysis returned a ${result.category} risk index of ${Math.round(result.riskScore * 100)}%. This score is not calibrated.`;
     
     res.status(200).json({ success: true, data: result });
   } catch (err) {
@@ -224,16 +236,22 @@ exports.blockTarget = async (req, res, next) => {
   try {
     const { type, identifier, reason, transactionId } = req.body;
     const userId = req.user.id;
+    const isPrivileged = ['admin', 'analyst'].includes(String(req.user?.role || '').toLowerCase());
 
-    if (!type || !identifier) {
+    if (
+      !['merchant', 'account', 'card', 'crypto'].includes(type) ||
+      typeof identifier !== 'string' ||
+      !identifier.trim() ||
+      identifier.trim().length > 255 ||
+      (reason !== undefined && (typeof reason !== 'string' || reason.length > 1000))
+    ) {
       return sendError(res, 'Type and identifier are required', 400);
     }
 
-    const isPrivileged = ['admin', 'analyst'].includes(String(req.user?.role || '').toLowerCase());
-    await fraudService.blockTarget(type, identifier, reason, isPrivileged);
+    const result = await fraudService.blockTarget(type, identifier, reason, userId, isPrivileged);
     
-    // If a transactionId is provided, we also mark that transaction as fraud
-    if (transactionId) {
+    // User reports cannot label transactions; privileged labels are limited to owned transactions.
+    if (transactionId && isPrivileged && /^\d+$/.test(String(transactionId))) {
       const db = require('../config/db');
       await db.query(
         `UPDATE fraudanalysis 
@@ -243,8 +261,9 @@ exports.blockTarget = async (req, res, next) => {
              user_label = 'FRAUD',
              user_feedback = $2,
              feedback_at = CURRENT_TIMESTAMP
-         WHERE transaction_id = $1`,
-        [transactionId, reason || 'Blocked by user.']
+         WHERE transaction_id = $1
+           AND EXISTS (SELECT 1 FROM transactions WHERE id = $1 AND user_id = $3)`,
+        [transactionId, reason || 'Blocked by analyst.', userId]
       );
       
       // Notify user via socket live
@@ -258,7 +277,38 @@ exports.blockTarget = async (req, res, next) => {
       }
     }
 
-    sendSuccess(res, `${type} blocked successfully`, { identifier });
+    const message = result.status === 'CONFIRMED'
+      ? `${type} blocked successfully`
+      : `${type} report submitted for review`;
+    sendSuccess(res, message, result);
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.getTargetReports = async (req, res, next) => {
+  try {
+    if (!['admin', 'analyst'].includes(String(req.user?.role || '').toLowerCase())) {
+      return sendError(res, 'Analyst access required', 403);
+    }
+    const reports = await fraudService.getPendingTargetReports();
+    sendSuccess(res, 'Pending target reports retrieved', reports);
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.reviewTargetReport = async (req, res, next) => {
+  try {
+    if (!['admin', 'analyst'].includes(String(req.user?.role || '').toLowerCase())) {
+      return sendError(res, 'Analyst access required', 403);
+    }
+    const { decision } = req.body;
+    if (!['CONFIRMED', 'REJECTED'].includes(decision)) {
+      return sendError(res, 'Decision must be CONFIRMED or REJECTED', 400);
+    }
+    const result = await fraudService.reviewTargetReport(req.params.reportId, req.user.id, decision);
+    sendSuccess(res, 'Target report reviewed', result);
   } catch (err) {
     next(err);
   }
@@ -274,7 +324,10 @@ exports.exportSAR = async (req, res, next) => {
     const userId = req.user.id;
 
     const db = require('../config/db');
-    const txResult = await db.query('SELECT * FROM transactions WHERE id = $1 AND user_id = $2', [transactionId, userId]);
+    const txResult = await db.query(
+      'SELECT * FROM transactions WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL',
+      [transactionId, userId]
+    );
     
     if (txResult.rows.length === 0) {
       return sendError(res, 'Transaction not found or unauthorized', 404);

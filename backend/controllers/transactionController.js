@@ -11,9 +11,98 @@ const transactionService = require('../services/transactionService');
 const fraudService = require('../services/fraudService');
 const appScamService = require('../services/appScamService');
 const cacheService = require('../services/cacheService');
+const transactionIdempotencyRepository = require('../repositories/transactionIdempotencyRepository');
 const validators = require('../utils/validators');
 const { sendSuccess, sendError } = require('../utils/response');
 const logger = require('../utils/logger');
+const { hashRequest, validateIdempotencyKey } = require('../utils/idempotency');
+
+const claimIdempotency = async (req, res, userId) => {
+  const key = req.get('Idempotency-Key');
+  if (key === undefined) return { handled: false, context: null };
+  if (!validateIdempotencyKey(key)) {
+    sendError(
+      res,
+      'Idempotency-Key must be 1-128 characters using letters, numbers, ".", "_", ":", or "-".',
+      400
+    );
+    return { handled: true, context: null };
+  }
+
+  const requestHash = hashRequest(req.body);
+  const claim = await transactionIdempotencyRepository.claim(userId, key, requestHash);
+  if (claim.state === 'MISMATCH') {
+    sendError(res, 'Idempotency-Key was already used with a different request.', 409, {
+      code: 'IDEMPOTENCY_KEY_REUSED',
+    });
+    return { handled: true, context: null };
+  }
+  if (claim.state === 'IN_PROGRESS') {
+    sendError(res, 'A transaction request with this Idempotency-Key is still processing.', 409, {
+      code: 'IDEMPOTENCY_REQUEST_IN_PROGRESS',
+    });
+    return { handled: true, context: null };
+  }
+  if (claim.state === 'REPLAY') {
+    res.status(claim.statusCode).json(claim.responseBody);
+    return { handled: true, context: null };
+  }
+  return {
+    handled: false,
+    context: { userId, key, requestHash },
+  };
+};
+
+const respondWithIdempotency = async (res, context, statusCode, message, data) => {
+  const responseBody = {
+    success: true,
+    message,
+    data,
+    timestamp: new Date().toISOString(),
+  };
+  if (context) {
+    await transactionIdempotencyRepository.finish(
+      context.userId,
+      context.key,
+      context.requestHash,
+      'COMPLETED',
+      statusCode,
+      responseBody
+    );
+  }
+  res.status(statusCode).json(responseBody);
+};
+
+const recordIdempotencyFailure = async (context, error) => {
+  if (!context) return null;
+  const responseBody = {
+    success: false,
+    message: 'Transaction processing failed.',
+    data: null,
+    timestamp: new Date().toISOString(),
+  };
+  try {
+    await transactionIdempotencyRepository.finish(
+      context.userId,
+      context.key,
+      context.requestHash,
+      'FAILED',
+      500,
+      responseBody
+    );
+    logger.error('Idempotent transaction processing failed', {
+      userId: context.userId,
+      error: error.message,
+    });
+    return responseBody;
+  } catch (finishError) {
+    logger.error('Could not finalize failed transaction idempotency request', {
+      userId: context.userId,
+      error: finishError.message,
+    });
+    return null;
+  }
+};
 
 /**
  * POST /api/transactions
@@ -21,6 +110,7 @@ const logger = require('../utils/logger');
  * Invalidates transaction and pattern caches
  */
 exports.addTransaction = async (req, res, next) => {
+  let idempotencyContext = null;
   try {
     const { amount, currency, merchant_name, category, location, payment_type, ip_address, device_id, is_on_call, location_mismatch, contextUrl, contextMessage } = req.body;
     const userId = req.user.id;
@@ -32,6 +122,10 @@ exports.addTransaction = async (req, res, next) => {
     if (!validation.isValid) {
       return sendError(res, validation.errors.join(', '), 400);
     }
+
+    const idempotency = await claimIdempotency(req, res, userId);
+    if (idempotency.handled) return;
+    idempotencyContext = idempotency.context;
 
     // Add transaction to database
     const transaction = await transactionService.addTransaction(userId, {
@@ -45,7 +139,7 @@ exports.addTransaction = async (req, res, next) => {
       device_id,
     });
     
-    // Apply biometrics telemetry risk boost if present
+    // Client telemetry is advisory only; mobile-supplied values are forgeable.
     const biometricsRisk = req.biometricsRisk || { score: 0.0, flags: [] };
 
     // Step 4: Call Python AI API for real-time risk scoring
@@ -65,62 +159,60 @@ exports.addTransaction = async (req, res, next) => {
         contextUrl,
         contextMessage
       });
-
-      if (biometricsRisk.score > 0) {
-        riskPrediction.riskScore = Math.min(0.99, riskPrediction.riskScore + biometricsRisk.score);
-        if (riskPrediction.riskScore >= 0.7) {
-          riskPrediction.recommendation = 'BLOCK';
-          riskPrediction.isFraud = true;
-        } else if (riskPrediction.riskScore >= 0.5) {
-          riskPrediction.recommendation = 'REVIEW';
-          riskPrediction.isFraud = false;
-        }
-        riskPrediction.explanation = (riskPrediction.explanation || '') + `\n📱 ${biometricsRisk.flags.join('; ')}`;
-      }
-
-      // Re-evaluate APP Scam coercion with biometrics telemetry included
-      const appScamAssessment = appScamService.evaluateAppScamRisk(
-        {
-          ...transaction,
-          is_on_call: is_on_call || false,
-          contextMessage,
-          contextUrl,
-        },
-        {
-          biometricsRisk,
-          mlRiskScore: riskPrediction.riskScore,
-        }
-      );
-      riskPrediction.appScamAssessment = appScamAssessment;
-
-      if (appScamAssessment.coolingOff.required) {
-        if (riskPrediction.recommendation === 'APPROVE') {
-          riskPrediction.recommendation = 'REVIEW';
-        }
-        await appScamService.createCoolingOffHold(userId, transaction.id, appScamAssessment);
-        if (global.socketManager && global.socketManager.io) {
-          global.socketManager.io.to(`user:${userId}:alerts`).emit('alert:app_scam_intervention', {
-            transactionId: transaction.id,
-            typology: appScamAssessment.typology,
-            coercionScore: appScamAssessment.coercionScore,
-            coolingOff: appScamAssessment.coolingOff,
-            expectedLoss: appScamAssessment.expectedLoss,
-          });
-        }
-      }
-
-      logger.info(`🚨 AI Scored Transaction ${transaction.id}: ${riskPrediction.recommendation}`);
     } catch (aiErr) {
-      logger.error(`❌ Real-time AI scoring failed for TX ${transaction.id}:`, aiErr.message);
+      logger.error('Real-time AI scoring failed:', aiErr.message);
     }
 
-    const settlementStatus = riskPrediction.recommendation === 'BLOCK'
+    if (biometricsRisk.flags.length > 0) {
+      riskPrediction.explanation = (riskPrediction.explanation || '') +
+        `\nUnverified client telemetry (advisory only): ${biometricsRisk.flags.join('; ')}`;
+    }
+
+    // Re-evaluate APP Scam coercion with biometrics telemetry included
+    const appScamAssessment = appScamService.evaluateAppScamRisk(
+      {
+        ...transaction,
+        is_on_call: is_on_call || false,
+        contextMessage,
+        contextUrl,
+      },
+      {
+        biometricsRisk,
+        mlRiskScore: riskPrediction.riskScore,
+      }
+    );
+    riskPrediction.appScamAssessment = appScamAssessment;
+
+    if (appScamAssessment.coolingOff.required) {
+      if (riskPrediction.recommendation === 'APPROVE') {
+        riskPrediction.recommendation = 'REVIEW';
+      }
+      await appScamService.createCoolingOffHold(userId, transaction.id, appScamAssessment);
+      if (global.socketManager && global.socketManager.io) {
+        global.socketManager.io.to(`user:${userId}:alerts`).emit('alert:app_scam_intervention', {
+          transactionId: transaction.id,
+          typology: appScamAssessment.typology,
+          coercionScore: appScamAssessment.coercionScore,
+          coolingOff: appScamAssessment.coolingOff,
+          expectedLoss: appScamAssessment.expectedLoss,
+        });
+      }
+    }
+
+    logger.info(`AI scored transaction: ${riskPrediction.recommendation}`);
+
+    const requestedSettlementStatus = riskPrediction.recommendation === 'BLOCK'
       ? 'BLOCKED'
       : riskPrediction.appScamAssessment?.coolingOff?.required
         ? 'HELD_COOLING_OFF'
         : riskPrediction.recommendation === 'REVIEW'
           ? 'PENDING_REVIEW'
           : 'SETTLED';
+    const settlementStatus = await transactionService.setSettlementStatus(
+      transaction.id,
+      userId,
+      requestedSettlementStatus
+    );
 
     // Attach risk prediction for real-time UI
     const enrichedTransaction = {
@@ -141,8 +233,20 @@ exports.addTransaction = async (req, res, next) => {
     // Invalidate caches broadly to clear all paginated/filtered lists
     await cacheService.invalidateUserCache(userId);
 
+    if (idempotencyContext) {
+      return respondWithIdempotency(
+        res,
+        idempotencyContext,
+        201,
+        'Transaction added successfully',
+        enrichedTransaction
+      );
+    }
+
     sendSuccess(res, 'Transaction added successfully', enrichedTransaction, 201);
   } catch (err) {
+    const responseBody = await recordIdempotencyFailure(idempotencyContext, err);
+    if (responseBody) return res.status(500).json(responseBody);
     next(err);
   }
 };
@@ -276,7 +380,7 @@ exports.deleteTransaction = async (req, res, next) => {
       global.socketManager.sendTransactionDeletion(userId, id);
     }
 
-    logger.info(`🗑️  Transaction ${id} deleted by user ${userId}`);
+    logger.info('Transaction deleted by authenticated user');
 
     sendSuccess(res, 'Transaction deleted successfully', { id });
   } catch (err) {
@@ -289,6 +393,7 @@ exports.deleteTransaction = async (req, res, next) => {
  * Ingest ISO 20022 XML Message (Bank-to-Bank / FedNow Standard)
  */
 exports.processISO20022Transaction = async (req, res, next) => {
+  let idempotencyContext = null;
   try {
     const { xmlString } = req.body;
     const userId = req.user.id;
@@ -299,6 +404,10 @@ exports.processISO20022Transaction = async (req, res, next) => {
 
     const { parseISO20022Pacs008 } = require('../utils/iso20022Adapter');
     const parsedData = await parseISO20022Pacs008(xmlString);
+
+    const idempotency = await claimIdempotency(req, res, userId);
+    if (idempotency.handled) return;
+    idempotencyContext = idempotency.context;
 
     const transaction = await transactionService.addTransaction(userId, {
       amount: parsedData.amount,
@@ -316,17 +425,40 @@ exports.processISO20022Transaction = async (req, res, next) => {
       merchant_name: transaction.merchant_name,
       category: transaction.category
     });
+    const requestedSettlementStatus = riskPrediction.recommendation === 'BLOCK'
+      ? 'BLOCKED'
+      : riskPrediction.recommendation === 'REVIEW'
+        ? 'PENDING_REVIEW'
+        : 'SETTLED';
+    const settlementStatus = await transactionService.setSettlementStatus(
+      transaction.id,
+      userId,
+      requestedSettlementStatus
+    );
 
     const enriched = {
       ...transaction,
+      settlementStatus,
       isoStandard: parsedData.isoStandard,
       risk: riskPrediction.recommendation,
       riskScore: riskPrediction.riskScore,
       explanation: riskPrediction.explanation
     };
 
+    if (idempotencyContext) {
+      return respondWithIdempotency(
+        res,
+        idempotencyContext,
+        201,
+        'ISO 20022 payment message processed & scored successfully',
+        enriched
+      );
+    }
+
     sendSuccess(res, 'ISO 20022 payment message processed & scored successfully', enriched, 201);
   } catch (err) {
+    const responseBody = await recordIdempotencyFailure(idempotencyContext, err);
+    if (responseBody) return res.status(500).json(responseBody);
     next(err);
   }
 };

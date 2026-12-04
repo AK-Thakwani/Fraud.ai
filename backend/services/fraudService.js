@@ -58,7 +58,11 @@ const scoreRisk = async (transactionData) => {
     logger.info(`🤖 Starting scoring for TX ${transactionId}...`);
 
     const now = new Date();
-    const hour = now.getHours();
+    const hour = Number(new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Karachi',
+      hour: '2-digit',
+      hourCycle: 'h23',
+    }).format(now));
     // Match Python datetime.weekday(): Monday is 0 and Sunday is 6.
     const weekday = (now.getDay() + 6) % 7;
 
@@ -103,11 +107,11 @@ const scoreRisk = async (transactionData) => {
       is_new_device: transactionData.is_new_device || false,
       location_change: transactionData.location_change || false,
       velocity_score: calculateVelocityScore(userStats),
-      is_on_call: transactionData.is_on_call || false,
+      is_on_call: false,
       is_night_transaction: (hour >= 1 && hour <= 5),
-      device_battery_level: transactionData.battery_level || 100,
-      is_vpn: transactionData.is_vpn || false,
-      social_proximity: transactionData.is_in_contacts ? 0.1 : 0.8
+      device_battery_level: 100,
+      is_vpn: false,
+      social_proximity: 0.5
     };
 
     // PHASE 2: Parallel Model Execution, Merchant Audit & Mule Topology Analysis
@@ -133,6 +137,7 @@ const scoreRisk = async (transactionData) => {
         userId,
         merchantName: merchant_name || 'Unknown',
         amount: features.amount,
+        currency: transactionData.currency || 'USD',
         merchantWebTrust: mWebTrust,
       }),
       muleGraphService.clusterMuleRing({
@@ -226,7 +231,7 @@ const getUserSpendingStats = async (userId) => {
         AVG(amount) as average_amount,
         ARRAY_AGG(DISTINCT merchant_name) as current_merchants
        FROM transactions 
-       WHERE user_id = $1`,
+       WHERE user_id = $1 AND deleted_at IS NULL`,
       [userId]
     );
 
@@ -264,6 +269,7 @@ const detectGraphMuleRing = async (userId, ipAddress, deviceId) => {
        FROM transactions
        WHERE (ip_address = $1 OR device_id = $2)
          AND user_id != $3
+         AND deleted_at IS NULL
          AND created_at > NOW() - INTERVAL '7 days'`,
       [ipAddress || '0.0.0.0', deviceId || 'unknown', userId]
     );
@@ -301,7 +307,8 @@ const getMerchantRiskScore = async (merchantName) => {
         COUNT(fa.id) as tx_count
        FROM fraudanalysis fa
        JOIN transactions t ON fa.transaction_id = t.id
-       WHERE t.merchant_name = $1 AND t.created_at > NOW() - INTERVAL '30 days'`,
+       WHERE t.merchant_name = $1 AND t.deleted_at IS NULL
+         AND t.created_at > NOW() - INTERVAL '30 days'`,
       [merchantName]
     );
 
@@ -310,7 +317,7 @@ const getMerchantRiskScore = async (merchantName) => {
 
     return parseFloat(stats.avg_risk) || 0.15;
   } catch (err) {
-    logger.warn(`⚠️ Error getting merchant risk for ${merchantName}:`, err.message);
+    logger.warn('Error getting merchant risk:', err.message);
     return 0.15;
   }
 };
@@ -460,7 +467,7 @@ const getUnresolvedAlerts = async (userId) => {
        FROM Alerts a
        JOIN Transactions t ON a.transaction_id = t.id
        LEFT JOIN FraudAnalysis fa ON a.transaction_id = fa.transaction_id
-       WHERE t.user_id = $1 AND a.status = 'PENDING'
+       WHERE t.user_id = $1 AND t.deleted_at IS NULL AND a.status = 'PENDING'
        ORDER BY a.created_at DESC`,
       [userId]
     );
@@ -479,7 +486,7 @@ const resolveAlert = async (alertId, userId) => {
     const check = await db.query(
       `SELECT a.id FROM Alerts a
        JOIN Transactions t ON a.transaction_id = t.id
-       WHERE a.id = $1 AND t.user_id = $2`,
+       WHERE a.id = $1 AND t.user_id = $2 AND t.deleted_at IS NULL`,
       [alertId, userId]
     );
 
@@ -516,6 +523,7 @@ const getGlobalMerchantTrust = async () => {
       FROM transactions t
       LEFT JOIN fraudanalysis fa ON t.id = fa.transaction_id
       WHERE t.merchant_name IS NOT NULL AND t.merchant_name != ''
+        AND t.deleted_at IS NULL
       GROUP BY t.merchant_name
       ORDER BY total_transactions DESC
       LIMIT 100
@@ -640,7 +648,12 @@ const verifyTransaction = async (transactionId, userId, reason = 'Manually verif
            user_label = 'SAFE',
            user_feedback = $1,
            feedback_at = CURRENT_TIMESTAMP
-       WHERE transaction_id = $2 AND transaction_id IN (SELECT id FROM transactions WHERE user_id = $3)
+       WHERE transaction_id = $2
+         AND transaction_id IN (SELECT id FROM transactions WHERE user_id = $3)
+         AND NOT EXISTS (
+           SELECT 1 FROM CoolingOffHolds
+           WHERE transaction_id = $2 AND user_id = $3 AND status = 'PENDING_COOLING_OFF'
+         )
        RETURNING *`,
       [reason, transactionId, userId]
     );
@@ -669,42 +682,150 @@ const verifyTransaction = async (transactionId, userId, reason = 'Manually verif
   }
 };
 
-/**
- * Block a merchant or account number.
- * Global merchant blocking requires privileged role or >= 3 distinct reports to prevent single-user DoS.
- */
-const blockTarget = async (type, identifier, reason = 'Reported by user', isPrivileged = false) => {
-  try {
-    if (type === 'merchant') {
-      await db.query(
+const applyGlobalTargetBlock = async (client, type, identifier, reason) => {
+  if (type === 'merchant') {
+    const updated = await client.query(
+      `UPDATE MerchantRegistry
+       SET trust_score = 0, is_verified = false, is_blocked = true,
+           report_count = COALESCE(report_count, 0) + 1, last_block_reason = $2
+       WHERE lower(name) = lower($1)`,
+      [identifier, reason]
+    );
+    if (updated.rowCount === 0) {
+      await client.query(
         `INSERT INTO MerchantRegistry (name, trust_score, is_verified, is_blocked, report_count, last_block_reason)
-         VALUES ($1, 0.3, false, $3, 1, $2)
-         ON CONFLICT (name) DO UPDATE SET 
-           report_count = MerchantRegistry.report_count + 1,
-           is_blocked = CASE WHEN $3 = true OR MerchantRegistry.report_count + 1 >= 3 THEN true ELSE MerchantRegistry.is_blocked END,
-           trust_score = CASE WHEN $3 = true OR MerchantRegistry.report_count + 1 >= 3 THEN 0.0 ELSE LEAST(MerchantRegistry.trust_score, 0.3) END,
-           is_verified = CASE WHEN $3 = true OR MerchantRegistry.report_count + 1 >= 3 THEN false ELSE MerchantRegistry.is_verified END,
-           last_block_reason = $2`,
-        [identifier, reason, Boolean(isPrivileged)]
+         VALUES ($1, 0, false, true, 1, $2)`,
+        [identifier, reason]
       );
-      // Reset cache so it syncs from DB next time
-      lastCacheUpdate = 0;
-      logger.info(`🚫 Merchant report recorded (privileged=${Boolean(isPrivileged)}): ${identifier}`);
-    } else {
-      await db.query(
-        `INSERT INTO BlacklistedAccounts (account_number, type, reason, report_count)
-         VALUES ($1, $2, $3, 1)
-         ON CONFLICT (account_number) DO UPDATE SET 
-           report_count = BlacklistedAccounts.report_count + 1,
-           updated_at = CURRENT_TIMESTAMP`,
-        [identifier, type, reason]
-      );
-      logger.info(`🚫 Account blocked: ${identifier} (${type})`);
     }
-    return true;
+    lastCacheUpdate = 0;
+    return;
+  }
+
+  await client.query(
+    `INSERT INTO BlacklistedAccounts (account_number, type, reason, report_count)
+     VALUES ($1, $2, $3, 1)
+     ON CONFLICT (account_number) DO UPDATE SET
+       type = EXCLUDED.type,
+       reason = EXCLUDED.reason,
+       report_count = BlacklistedAccounts.report_count + 1,
+       updated_at = CURRENT_TIMESTAMP`,
+    [identifier, type, reason]
+  );
+};
+
+/**
+ * Record user reports for analyst review. Only privileged reviewers may apply a global block.
+ */
+const blockTarget = async (type, identifier, reason = 'Reported by user', reporterId, isPrivileged = false) => {
+  const allowedTypes = new Set(['merchant', 'account', 'card', 'crypto']);
+  const normalizedReporterId = Number(reporterId);
+  if (!allowedTypes.has(type) || !Number.isSafeInteger(normalizedReporterId) || normalizedReporterId < 1 ||
+      typeof identifier !== 'string' || !identifier.trim()) {
+    throw new Error('Invalid target report');
+  }
+  const normalizedIdentifier = (type === 'merchant' ? identifier.trim().toLowerCase() : identifier.trim()).slice(0, 255);
+  const safeReason = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 1000) : 'Reported by user';
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    if (!isPrivileged) {
+      // Serialize this reporter's sliding-window check across all Node workers.
+      await client.query('SELECT pg_advisory_xact_lock(104389, $1::integer)', [normalizedReporterId]);
+      await client.query(
+        `DELETE FROM FraudTargetReportAttempts
+         WHERE reporter_id = $1
+           AND created_at < CURRENT_TIMESTAMP - INTERVAL '1 hour'`,
+        [normalizedReporterId]
+      );
+      const limitResult = await client.query(
+        `SELECT COUNT(*)::integer AS request_count
+         FROM FraudTargetReportAttempts
+         WHERE reporter_id = $1
+           AND created_at >= CURRENT_TIMESTAMP - INTERVAL '1 hour'`,
+        [normalizedReporterId]
+      );
+      if (Number(limitResult.rows[0]?.request_count) >= 10) {
+        const error = new Error('Too many target reports. Please try again later.');
+        error.code = 'TARGET_REPORT_RATE_LIMIT';
+        throw error;
+      }
+      await client.query(
+        'INSERT INTO FraudTargetReportAttempts (reporter_id) VALUES ($1)',
+        [normalizedReporterId]
+      );
+    }
+
+    const status = isPrivileged ? 'CONFIRMED' : 'PENDING_REVIEW';
+    const result = await client.query(
+      `INSERT INTO FraudTargetReports
+         (target_type, target_identifier, reason, reporter_id, status, reviewed_by, reviewed_at)
+       VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $5 = 'CONFIRMED' THEN CURRENT_TIMESTAMP ELSE NULL END)
+       ON CONFLICT (reporter_id, target_type, target_identifier) DO NOTHING
+       RETURNING id`,
+      [type, normalizedIdentifier, safeReason, normalizedReporterId, status, isPrivileged ? normalizedReporterId : null]
+    );
+    if (isPrivileged) {
+      await applyGlobalTargetBlock(client, type, normalizedIdentifier, safeReason);
+    }
+    await client.query('COMMIT');
+    logger.info(`Target report recorded (${status}, new=${result.rowCount > 0}): ${type}`);
+    return { status, duplicate: result.rowCount === 0 };
   } catch (err) {
-    logger.error('Error blocking target:', err.message);
+    await client.query('ROLLBACK');
+    logger.error('Error recording target report:', err.message);
     throw err;
+  } finally {
+    client.release();
+  }
+};
+
+const getPendingTargetReports = async () => {
+  const result = await db.query(
+    `SELECT id, target_type, target_identifier, reason, reporter_id, created_at
+     FROM FraudTargetReports
+     WHERE status = 'PENDING_REVIEW'
+     ORDER BY created_at ASC
+     LIMIT 100`
+  );
+  return result.rows;
+};
+
+const reviewTargetReport = async (reportId, reviewerId, decision) => {
+  if (!Number.isInteger(Number(reportId)) || Number(reportId) < 1 ||
+      !reviewerId || !['CONFIRMED', 'REJECTED'].includes(decision)) {
+    throw new Error('Invalid target report review');
+  }
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `SELECT id, target_type, target_identifier, reason
+       FROM FraudTargetReports
+       WHERE id = $1 AND status = 'PENDING_REVIEW'
+       FOR UPDATE`,
+      [reportId]
+    );
+    if (result.rowCount === 0) {
+      throw new Error('Pending target report not found');
+    }
+    const report = result.rows[0];
+    if (decision === 'CONFIRMED') {
+      await applyGlobalTargetBlock(client, report.target_type, report.target_identifier, report.reason);
+    }
+    await client.query(
+      `UPDATE FraudTargetReports
+       SET status = $2, reviewed_by = $3, reviewed_at = CURRENT_TIMESTAMP
+       WHERE id = $1`,
+      [reportId, decision, reviewerId]
+    );
+    await client.query('COMMIT');
+    return { id: Number(reportId), status: decision };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
   }
 };
 
@@ -722,5 +843,7 @@ module.exports = {
   getGlobalMerchantTrust,
   generateAndSaveNarrative,
   verifyTransaction,
-  blockTarget
+  blockTarget,
+  getPendingTargetReports,
+  reviewTargetReport
 };

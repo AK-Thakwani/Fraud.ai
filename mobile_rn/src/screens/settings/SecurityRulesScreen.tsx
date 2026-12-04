@@ -34,9 +34,8 @@ export default function SecurityRulesScreen() {
   const [loading, setLoading] = React.useState(true);
   const [threshold, setThreshold] = useState(70);
   const [models, setModels] = useState([
-    { id: 1, name: 'LightGBM Primary Engine', version: 'V4.2 • Updated 2 days ago', active: true },
-    { id: 2, name: 'XGBoost Ensemble Backup', version: 'V3.8 • Secondary Validation', active: true },
-    { id: 3, name: 'Deep Neural Net (Beta)', version: 'V0.9 • Experimental Pattern Matching', active: false },
+    { id: 1, name: 'XGBoost + Isolation Forest', version: 'Prototype transaction scorer • calibration pending', active: true },
+    { id: 2, name: 'Mule / URL / Message models', version: 'Prototype classifiers • validation pending', active: true },
   ]);
 
   React.useEffect(() => {
@@ -82,8 +81,9 @@ export default function SecurityRulesScreen() {
           <Text style={styles.mainTitle}>Security <Text style={styles.italic}>Rules</Text></Text>
           <View style={styles.dividerRow}>
             <View style={styles.accentLine} />
-            <Text style={styles.subtitle}>Configure system parameters</Text>
+            <Text style={styles.subtitle}>Prototype settings mock</Text>
           </View>
+          <Text style={styles.subtitle}>These controls do not update backend configuration. Scores are not calibrated probabilities.</Text>
         </View>
 
         <GlassCard style={styles.card}>
@@ -114,7 +114,7 @@ export default function SecurityRulesScreen() {
         </GlassCard>
 
         <GlassCard style={styles.card}>
-          <Text style={styles.sectionTitle}>Active Security Models</Text>
+          <Text style={styles.sectionTitle}>Prototype model toggles (local only)</Text>
           <View style={styles.modelsList}>
             {models.map(model => (
               <ModelToggle 
@@ -132,15 +132,15 @@ export default function SecurityRulesScreen() {
             <Text style={styles.autoBlockTitle}>AI Auto-Block</Text>
           </View>
           <Text style={styles.autoBlockDesc}>
-            Automatically block IP addresses and devices that exhibit 99%+ fraud probability.
+            No live auto-block policy is configured here. Current thresholds are uncalibrated score-index cutoffs.
           </Text>
           <TouchableOpacity style={styles.policyButton}>
             <Text style={styles.policyButtonText}>Configure Policy</Text>
           </TouchableOpacity>
         </GlassCard>
 
-        <TouchableOpacity style={styles.saveButton}>
-          <Text style={styles.saveButtonText}>Save Configuration</Text>
+        <TouchableOpacity style={styles.saveButton} disabled>
+          <Text style={styles.saveButtonText}>Backend configuration unavailable</Text>
         </TouchableOpacity>
       </ScrollView>
     </View>

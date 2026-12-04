@@ -4,6 +4,7 @@ Generate FAST-NUCES Karachi Campus SRS & SDS Word (.docx) documents
 with rendered UML/architecture diagrams from docs/SRS_FAST_NUCES.md and docs/SDS_FAST_NUCES.md.
 """
 
+import io
 import os
 import re
 import matplotlib
@@ -46,11 +47,11 @@ def _box(ax, x, y, w, h, text, fc="#EFF6FF", ec="#1D4ED8", tc="#1E293B", fs=8.5,
     ax.text(x + w / 2, y + h / 2, text, ha="center", va="center", fontsize=fs, fontweight="bold" if bold else "normal", color=tc)
 
 
-def _arrow(ax, x1, y1, x2, y2, label="", color="#334155"):
+def _arrow(ax, x1, y1, x2, y2, label="", color="#334155", label_offset=(0, 2.2)):
     ax.annotate("", xy=(x2, y2), xytext=(x1, y1), arrowprops=dict(arrowstyle="->", color=color, lw=1.3))
     if label:
         mx, my = (x1 + x2) / 2, (y1 + y2) / 2
-        ax.text(mx, my + 2.2, label, ha="center", va="bottom", fontsize=7.2, color="#334155",
+        ax.text(mx + label_offset[0], my + label_offset[1], label, ha="center", va="bottom", fontsize=7.2, color="#334155",
                 bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.85))
 
 
@@ -105,7 +106,7 @@ def render_all_figures():
     fig, ax = _new_canvas(10, 5.4, "System-Level Component Architecture")
     _box(ax, 5, 72, 26, 16, "React SPA + Mobile RN\n(UI + Telemetry)", fc="#F0FDF4", ec="#15803D")
     _box(ax, 37, 68, 28, 22, "Express Gateway (:5000)\nAuth, RateLimit, Biometrics\nSocket.IO + BullMQ", fc="#DBEAFE", ec="#005A9C")
-    _box(ax, 71, 72, 24, 16, "PostgreSQL + Redis\n(ACID + Cache Fallback)", fc="#F3E8FF", ec="#7E22CE")
+    _box(ax, 71, 72, 24, 16, "PostgreSQL (durable)\nRedis (optional cache)", fc="#F3E8FF", ec="#7E22CE")
     _box(ax, 10, 36, 36, 20, "Services Layer\nfraudService | appScamService\nmuleGraphService | aiService", fc="#EFF6FF", ec="#2563EB")
     _box(ax, 54, 36, 38, 20, "Python AI/ML Services\nml_service (:5001) | ai-engine (:5002)\nShared: fraud_ml_core", fc="#FEF3C7", ec="#B45309")
     _box(ax, 28, 8, 44, 16, "External LLM Providers\nNVIDIA NIM -> Hugging Face -> Local Ollama", fc="#FFE4E6", ec="#BE123C")
@@ -139,7 +140,7 @@ def render_all_figures():
     _box(ax, 4, 38, 20, 24, "Client Devices\nBrowser / Expo App", fc="#F0FDF4", ec="#15803D")
     _box(ax, 34, 34, 28, 32, "Application Host\nNode Cluster (:5000)\nQueue Worker\nml_service (:5001)\nai-engine (:5002)", fc="#DBEAFE", ec="#005A9C")
     _box(ax, 72, 62, 24, 18, "Neon PostgreSQL\n(SSL :5432)", fc="#F3E8FF", ec="#7E22CE")
-    _box(ax, 72, 36, 24, 18, "Redis Server (:6379)\n+ Memory Fallback", fc="#FEF3C7", ec="#B45309")
+    _box(ax, 72, 36, 24, 18, "Redis (:6379)\nOptional cache", fc="#FEF3C7", ec="#B45309")
     _box(ax, 72, 10, 24, 18, "Cloud LLM APIs\nNVIDIA / HF", fc="#FFE4E6", ec="#BE123C")
     _arrow(ax, 24, 50, 34, 50, "HTTPS/WSS")
     _arrow(ax, 62, 58, 72, 70, "SSL")
@@ -150,17 +151,20 @@ def render_all_figures():
     paths["fig_deploy"] = p
 
     # 6. SDS ER Diagram
-    fig, ax = _new_canvas(10, 5.2, "PostgreSQL Entity-Relationship Diagram")
-    _box(ax, 5, 58, 24, 24, "Users\nPK: id\nname, email (UK)\npassword_hash\nfailed_login_attempts", fc="#EFF6FF", ec="#1D4ED8", fs=7.8)
-    _box(ax, 38, 58, 26, 24, "Transactions\nPK: id | FK: user_id\namount, merchant_name\nip_address, device_id\ncreated_at", fc="#DBEAFE", ec="#005A9C", fs=7.8)
-    _box(ax, 72, 58, 24, 24, "FraudAnalysis\nPK: id | FK: transaction_id\nfraud_probability\nis_fraud, model_used\nexplanation", fc="#FEF3C7", ec="#B45309", fs=7.8)
-    _box(ax, 10, 14, 26, 22, "SpendingPatterns\nPK: id | FK: user_id\ncategory, avg_amount\ntransaction_count", fc="#ECFDF5", ec="#059669", fs=7.8)
-    _box(ax, 42, 14, 24, 22, "FraudAlerts\nPK: id | FK: user_id, tx_id\nseverity, status\nis_resolved, message", fc="#FFE4E6", ec="#BE123C", fs=7.8)
-    _box(ax, 72, 14, 24, 22, "MerchantRegistry\nPK: name\ntrust_score, is_verified\nis_blocked, report_count", fc="#F3E8FF", ec="#7E22CE", fs=7.8)
-    _arrow(ax, 29, 70, 38, 70, "1:N")
-    _arrow(ax, 64, 70, 72, 70, "1:1")
-    _arrow(ax, 18, 58, 22, 36, "1:N")
-    _arrow(ax, 51, 58, 54, 36, "1:N")
+    fig, ax = _new_canvas(10, 6.0, "PostgreSQL Entity-Relationship Diagram")
+    _box(ax, 3, 73, 27, 18, "Users\nPK: id | role\nemail (UK), password_hash", fc="#EFF6FF", ec="#1D4ED8", fs=7.4)
+    _box(ax, 36, 73, 27, 18, "Transactions\nPK: id | FK: user_id\namount, merchant_name\nsettlement_status", fc="#DBEAFE", ec="#005A9C", fs=7.4)
+    _box(ax, 69, 73, 27, 18, "FraudAnalysis\nFK: transaction_id\nfraud_probability* | is_fraud\nmodel_used, explanation", fc="#FEF3C7", ec="#B45309", fs=7.2)
+    _box(ax, 3, 43, 27, 18, "CoolingOffHolds\nFK: user_id, transaction_id\nstatus, unlock_at, expires_at", fc="#FFE4E6", ec="#BE123C", fs=7.2)
+    _box(ax, 36, 43, 27, 18, "TransactionIdempotency\nPK: user_id + key\nrequest_hash, status\nresponse_body", fc="#F3E8FF", ec="#7E22CE", fs=7.0)
+    _box(ax, 69, 43, 27, 18, "FraudTargetReports\nFK: reporter_id\n target_type, identifier\nstatus, reviewed_by", fc="#ECFDF5", ec="#059669", fs=7.2)
+    _box(ax, 3, 13, 27, 18, "FraudTargetReportAttempts\nFK: reporter_id\ncreated_at (rolling window)", fc="#F1F5F9", ec="#475569", fs=6.9)
+    _box(ax, 36, 13, 27, 18, "FraudAlerts\nFK: user_id, transaction_id\nseverity, status", fc="#FFE4E6", ec="#BE123C", fs=7.2)
+    _box(ax, 69, 13, 27, 18, "MerchantRegistry\nPK: name\ntrust_score, is_verified\nis_blocked", fc="#F3E8FF", ec="#7E22CE", fs=7.2)
+    _arrow(ax, 30, 82, 36, 82, "1:N")
+    _arrow(ax, 63, 82, 69, 82, "1:1")
+    _arrow(ax, 17, 73, 17, 61, "1:N")
+    _arrow(ax, 30, 73, 45, 61, "1:N")
     p = os.path.join(FIG_DIR, "fig_er.png")
     fig.savefig(p, bbox_inches="tight"); plt.close(fig)
     paths["fig_er"] = p
@@ -209,36 +213,49 @@ def render_all_figures():
 
     # 9. SDS Sequence Diagram
     fig, ax = _new_canvas(10, 5.2, "Sequence Diagram: Transaction Scoring & APP Cooling-Off")
-    actors = [(10, "Client"), (30, "Express\n(:5000)"), (52, "ml_service\n(:5001)"), (73, "ai-engine\n(:5002)"), (91, "Cache")]
+    actors = [
+        (8, "Client"),
+        (25, "Express\n(:5000)"),
+        (42, "ml_service\n(:5001)"),
+        (59, "ai-engine\n(:5002)"),
+        (76, "PostgreSQL"),
+        (93, "Optional\nCache"),
+    ]
     for x, lbl in actors:
-        _box(ax, x - 7, 80, 14, 11, lbl, fc="#EFF6FF", ec="#1D4ED8", fs=7.8)
+        _box(ax, x - 6, 80, 12, 11, lbl, fc="#EFF6FF", ec="#1D4ED8", fs=7.2)
         ax.plot([x, x], [10, 80], linestyle="--", color="#94A3B8", lw=1)
-    _arrow(ax, 10, 74, 30, 74, "1. POST /api/transactions")
-    _arrow(ax, 30, 64, 73, 64, "2. /scan-url & /scan-message")
-    _arrow(ax, 30, 53, 52, 53, "3. /score & /score-mule")
-    _arrow(ax, 52, 43, 30, 43, "4. riskScore + muleTypology")
-    _arrow(ax, 30, 32, 91, 32, "5. createCoolingOffHold()")
-    _arrow(ax, 30, 21, 10, 21, "6. WS alert:app_scam_intervention")
-    _arrow(ax, 30, 12, 10, 12, "7. 201 Created (settlementStatus)")
+    _arrow(ax, 8, 74, 25, 74, "1. POST /api/transactions")
+    _arrow(ax, 25, 63, 59, 63, "2. /scan-url & /scan-message")
+    _arrow(ax, 25, 52, 42, 52, "3. /score & /score-mule")
+    _arrow(ax, 42, 41, 25, 41, "4. riskScore + muleTypology")
+    _arrow(ax, 25, 30, 76, 30, "5. Commit durable hold")
+    _arrow(ax, 25, 19, 93, 19, "6. Optional cache update")
+    _arrow(ax, 25, 9, 8, 9, "7. WS + REST response")
     p = os.path.join(FIG_DIR, "fig_sequence.png")
     fig.savefig(p, bbox_inches="tight"); plt.close(fig)
     paths["fig_sequence"] = p
 
     # 10. SDS State Transition Diagram
-    fig, ax = _new_canvas(10, 4.6, "State Transition Diagram: Transaction & Cooling-Off Lifecycle")
+    fig, ax = _new_canvas(10, 5.0, "State Transition Diagram: Transaction & Cooling-Off Lifecycle")
     _box(ax, 6, 44, 18, 16, "EVALUATING", fc="#EFF6FF", ec="#1D4ED8")
     _box(ax, 38, 70, 20, 14, "SETTLED /\nAPPROVED", fc="#ECFDF5", ec="#059669")
     _box(ax, 38, 44, 24, 16, "HELD_COOLING_OFF\n(60s - 180s)", fc="#FEF3C7", ec="#B45309")
     _box(ax, 38, 14, 20, 14, "BLOCKED", fc="#FFE4E6", ec="#BE123C")
-    _box(ax, 74, 60, 22, 14, "CONFIRMED_AFTER\nCOOLING_OFF", fc="#ECFDF5", ec="#059669", fs=7.5)
-    _box(ax, 74, 28, 22, 14, "CANCELLED_BY\nUSER", fc="#FFE4E6", ec="#BE123C", fs=7.5)
+    _box(ax, 74, 68, 22, 14, "CONFIRMED_AFTER\nCOOLING_OFF", fc="#ECFDF5", ec="#059669", fs=7.5)
+    _box(ax, 74, 38, 22, 14, "CANCELLED_BY\nUSER", fc="#FFE4E6", ec="#BE123C", fs=7.5)
+    _box(ax, 74, 8, 22, 14, "CANCELLED\nUNANSWERED", fc="#FFE4E6", ec="#BE123C", fs=7.5)
     _arrow(ax, 24, 56, 38, 76, "score < 0.5")
     _arrow(ax, 24, 52, 38, 52, "coercion >= 0.45")
     _arrow(ax, 24, 46, 38, 22, "score >= 0.7")
-    _arrow(ax, 62, 56, 74, 66, "CONFIRM after unlockAt")
-    _arrow(ax, 62, 48, 74, 36, "CANCEL anytime")
+    _arrow(ax, 62, 56, 74, 75, "CONFIRM after unlock", label_offset=(-3, -1))
+    _arrow(ax, 62, 48, 74, 45, "CANCEL anytime")
+    _arrow(ax, 62, 44, 74, 15, "Expiry worker")
     p = os.path.join(FIG_DIR, "fig_state.png")
-    fig.savefig(p, bbox_inches="tight"); plt.close(fig)
+    state_image = io.BytesIO()
+    fig.savefig(state_image, format="png", bbox_inches="tight")
+    with open(p, "wb") as state_file:
+        state_file.write(state_image.getvalue())
+    plt.close(fig)
     paths["fig_state"] = p
 
     # 11. SDS Screen Navigation Flow
@@ -420,7 +437,7 @@ def build_docx_from_md(md_path, out_docx_path, cover_title, figure_map):
 
     doc = Document()
     configure_styles(doc)
-    add_cover_page(doc, cover_title, "1.0")
+    add_cover_page(doc, cover_title, "1.3")
 
     # Skip top title/metadata table already rendered on cover page
     i = 0
@@ -516,13 +533,13 @@ if __name__ == "__main__":
     ]
     build_docx_from_md(
         os.path.join(DOCS_DIR, "SRS_FAST_NUCES.md"),
-        os.path.join(DOCS_DIR, "Fraud_ai_SRS_v1.0.docx"),
+        os.path.join(DOCS_DIR, "Fraud_ai_SRS_v1.3.docx"),
         "Software Requirements Specification",
         srs_figs,
     )
     build_docx_from_md(
         os.path.join(DOCS_DIR, "SDS_FAST_NUCES.md"),
-        os.path.join(DOCS_DIR, "Fraud_ai_SDS_v1.0.docx"),
+        os.path.join(DOCS_DIR, "Fraud_ai_SDS_v1.3.docx"),
         "Software Design Specification",
         sds_figs,
     )

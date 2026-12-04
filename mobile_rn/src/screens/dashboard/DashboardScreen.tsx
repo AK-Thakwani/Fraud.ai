@@ -87,47 +87,47 @@ export default function DashboardScreen() {
           <View style={styles.row}>
             <StatCard 
               title="Avg Latency" 
-              value={metrics?.performance?.latency || '12ms'} 
-              trend="2% opt" 
-              positive={true} 
+              value={metrics?.performance?.latency ? `${metrics.performance.latency}ms` : 'Unavailable'}
+              trend="Metric service"
+              positive={false}
               icon="speed"
             />
             <StatCard 
-              title="Threat Level" 
-              value={metrics?.performance?.accuracy > 0.9 ? 'Stable' : 'Elevated'} 
-              trend="AI Sentinel" 
-              positive={true} 
+              title="Model Metrics"
+              value={metrics ? 'Available' : 'Unavailable'}
+              trend="Not a health verdict"
+              positive={Boolean(metrics)}
               icon="security"
             />
           </View>
           <View style={styles.row}>
             <StatCard 
               title="Analyzed" 
-              value={metrics?.performance?.total_transactions || '254'} 
-              trend="+100%" 
+              value={metrics?.performance?.total_transactions ?? 'Unavailable'}
+              trend="Reported metric"
               positive={true} 
               icon="payments"
             />
             <StatCard 
-              title="Confidence" 
-              value={`${((metrics?.performance?.accuracy || 0.994) * 100).toFixed(1)}%`} 
-              trend="SHAP V4" 
-              positive={true} 
+              title="Calibration"
+              value="Not validated"
+              trend="Prototype scores"
+              positive={false}
               icon="query-stats" 
             />
           </View>
           <View style={styles.row}>
             <StatCard 
               title="Throughput" 
-              value={metrics?.capacity?.current_throughput || '4.8k rpm'} 
-              trend="Real-time" 
+              value={metrics?.capacity?.current_throughput ?? 'Unavailable'}
+              trend="Reported metric"
               positive={true} 
               icon="lan"
             />
             <StatCard 
               title="System Load" 
-              value={metrics?.capacity?.system_headroom ? `${metrics.capacity.system_headroom} Free` : 'Optimized'} 
-              trend="Headroom" 
+              value={metrics?.capacity?.system_headroom ? `${metrics.capacity.system_headroom} Free` : 'Unavailable'}
+              trend="Reported metric"
               positive={true} 
               icon="memory"
             />
@@ -136,13 +136,13 @@ export default function DashboardScreen() {
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Neural Analysis Feed</Text>
-          <Text style={styles.sectionSubtitle}>Explainability Model V4.2</Text>
+          <Text style={styles.sectionSubtitle}>Prototype risk indices; scores are uncalibrated</Text>
         </View>
         
         <NeuralChart 
           points={allTransactions.length > 0 
             ? allTransactions.map(tx => (tx.riskScore || 0.1) * 100).reverse().slice(-6) 
-            : [80, 70, 90, 60, 40, 30]
+            : []
           } 
         />
 
@@ -164,7 +164,7 @@ export default function DashboardScreen() {
           ))
         ) : (
           <View style={styles.emptyContainer}>
-            <Text style={styles.emptyText}>Monitoring global transaction flows...</Text>
+            <Text style={styles.emptyText}>No transaction data is currently available.</Text>
           </View>
         )}
       </ScrollView>

@@ -11,7 +11,7 @@ export function SupportPage() {
           <h1 className="text-4xl font-headline font-bold tracking-tight text-on-surface mb-2">
             Command Center <span className="text-primary italic">Support &amp; Documentation</span>
           </h1>
-          <p className="text-on-surface-variant font-body max-w-2xl">Access advanced neural diagnostics, technical API references, and direct enterprise intervention channels.</p>
+          <p className="text-on-surface-variant font-body max-w-2xl">Prototype support screen. The example below is static and is not a live investigation or backend-connected chat.</p>
         </header>
 
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-10">
@@ -51,7 +51,7 @@ export function SupportPage() {
                   <span className="material-symbols-outlined text-primary text-sm">memory</span>
                 </div>
                 <div className="bg-surface-container-high p-4 rounded-sm border-l-2 border-primary">
-                  <p className="text-sm font-body leading-relaxed text-on-surface-variant">Systems initialized. I am analyzing the Sentinel live stream. How can I assist your investigation today, Commander?</p>
+                  <p className="text-sm font-body leading-relaxed text-on-surface-variant">This screen is an illustrative mock. Do not enter real customer or payment information here.</p>
                 </div>
               </div>
 
@@ -61,7 +61,7 @@ export function SupportPage() {
                   <span className="material-symbols-outlined text-on-surface-variant text-sm">person</span>
                 </div>
                 <div className="bg-surface-container-lowest p-4 rounded-sm border border-outline-variant/20">
-                  <p className="text-sm font-body leading-relaxed">Why was transaction <span className="text-primary font-mono">TX-8832</span> flagged?</p>
+                  <p className="text-sm font-body leading-relaxed">Example question: Why might a transaction be flagged?</p>
                 </div>
               </div>
 
@@ -71,20 +71,20 @@ export function SupportPage() {
                   <span className="material-symbols-outlined text-primary text-sm">memory</span>
                 </div>
                 <div className="bg-surface-container-high p-4 rounded-sm border-l-2 border-primary shadow-[10px_10px_30px_rgba(0,0,0,0.3)]">
-                  <p className="text-sm font-body leading-relaxed text-on-surface mb-3">Analysis of <span className="font-bold text-primary">TX-8832</span> complete. Flagging occurred at T-minus 12ms due to a <span className="italic text-secondary">Behavioral Mismatch Profile (BMP-4)</span>.</p>
+                  <p className="text-sm font-body leading-relaxed text-on-surface mb-3">Illustrative example only — no transaction was analyzed and no live model output is shown.</p>
                   
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-2 mb-4">
                     <div className="bg-surface-container p-3 rounded-sm border border-white/5">
                       <p className="text-[10px] font-label uppercase tracking-widest text-on-surface-variant mb-1">Velocity Spike</p>
-                      <p className="text-primary font-headline font-bold">8.4x Normal</p>
+                      <p className="text-primary font-headline font-bold">Example only</p>
                     </div>
                     <div className="bg-surface-container p-3 rounded-sm border border-white/5">
                       <p className="text-[10px] font-label uppercase tracking-widest text-on-surface-variant mb-1">Geographic Hop</p>
-                      <p className="text-primary font-headline font-bold">Impossible</p>
+                      <p className="text-primary font-headline font-bold">Not evaluated</p>
                     </div>
                   </div>
                   
-                  <p className="text-xs text-on-surface-variant leading-relaxed">The user attempted access from a non-whitelisted Node in Tallinn, 4 minutes after a verified login in Singapore. This triggers our High-Confidence Probability engine (98.4%).</p>
+                  <p className="text-xs text-on-surface-variant leading-relaxed">In a real deployment, an authorized analyst would review the model's uncalibrated risk index alongside source evidence. This prototype does not establish a fraud finding.</p>
                 </div>
               </div>
             </div>

@@ -94,17 +94,17 @@ export function RiskAnalysisPage() {
             <div className="max-w-3xl">
               <span className="font-label text-[10px] uppercase tracking-widest text-primary-fixed mb-2 block">Analytical Model V4.2</span>
               <h1 className="text-4xl md:text-5xl font-headline font-bold tracking-tight text-on-surface mb-4">
-                Neural Network Explainability <br/><span className="text-primary-dim italic text-3xl">(SHAP Analysis Preview)</span>
+                Model Explanation Preview <br/><span className="text-primary-dim italic text-3xl">(XGBoost TreeSHAP)</span>
               </h1>
               <p className="text-on-surface-variant font-body leading-relaxed">
-                Deconstructing the black box. Our proprietary neural layer assigns weight to every transaction 
-                attribute, calculating the precise influence of individual features on the overall risk probability score.
+                TreeSHAP values explain the XGBoost component in log-odds units. They are not causal explanations,
+                calibrated probability changes, or explanations of the full ensemble.
               </p>
             </div>
             <div className="bg-surface-container-high px-6 py-4 rounded-lg border border-outline-variant/10 glass-panel">
               <div className="flex items-center gap-3">
                 <div className="w-2 h-2 rounded-full bg-primary-fixed shadow-[0_0_10px_#00d9ff]"></div>
-                <span className="font-label text-[10px] uppercase tracking-widest text-on-surface">AI Model Confidence: 99.4%</span>
+                <span className="font-label text-[10px] uppercase tracking-widest text-on-surface">Calibration: Not independently validated</span>
               </div>
             </div>
           </div>
@@ -357,7 +357,7 @@ export function RiskAnalysisPage() {
                 <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-sm">search</span>
                 <input 
                   type="text" 
-                  placeholder="Verify any merchant..." 
+                  placeholder="Check merchant (not independently verified)..."
                   value={searchMerchant}
                   onChange={(e) => setSearchMerchant(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && searchMerchant && handleDeepSeekAudit(searchMerchant)}
@@ -428,7 +428,7 @@ export function RiskAnalysisPage() {
                             onClick={() => handleDeepSeekAudit(item.merchant)}
                             className="bg-primary/10 hover:bg-primary/20 text-primary px-3 py-1.5 rounded border border-primary/20 text-[9px] font-bold uppercase tracking-wider transition-all"
                           >
-                            DeepSeek Audit
+                            Unverified Lookup
                           </button>
                         </td>
                       </tr>
@@ -445,7 +445,7 @@ export function RiskAnalysisPage() {
             </div>
           </div>
         </section>
-      {/* DeepSeek Audit Modal */}
+      {/*       Unverified Lookup Modal */}
       {auditingMerchant && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-300">
           <div className="bg-surface-container-high w-full max-w-2xl rounded-2xl border border-outline-variant/20 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
@@ -477,8 +477,8 @@ export function RiskAnalysisPage() {
                     </div>
                   </div>
                   <div className="text-center">
-                    <p className="font-headline font-medium text-lg mb-1">Connecting to Neural Sentinel...</p>
-                    <p className="text-xs text-on-surface-variant font-body">Extracting web reputation nodes and sentiment clusters for {auditingMerchant}</p>
+                    <p className="font-headline font-medium text-lg mb-1">Checking prototype lookup status...</p>
+                    <p className="text-xs text-on-surface-variant font-body">No authoritative reputation feed is connected for {auditingMerchant}</p>
                   </div>
                 </div>
               ) : (
@@ -501,61 +501,21 @@ export function RiskAnalysisPage() {
                     </div>
                     <div className="bg-surface-container-highest/40 p-5 rounded-xl border border-outline-variant/10">
                       <span className="font-label text-[9px] uppercase tracking-widest text-on-surface-variant mb-2 block">Reputation Score</span>
-                      <div className="flex items-center gap-2">
-                        <span className="text-2xl font-bold font-headline">{(auditResult.reputation_score * 100).toFixed(0)}%</span>
-                        <div className="flex-1 h-2 bg-surface-container-highest rounded-full overflow-hidden">
-                          <div 
-                            className="h-full bg-gradient-to-r from-primary to-secondary transition-all duration-1000"
-                            style={{ width: `${auditResult.reputation_score * 100}%` }}
-                          ></div>
-                        </div>
-                      </div>
+                      <p className="text-sm font-bold">Not available - no verified source connected</p>
                     </div>
                   </div>
 
                   {/* Summary */}
                   <div>
-                    <h4 className="font-label text-[10px] uppercase tracking-[0.2em] text-on-surface-variant mb-3">AI Intelligence Summary</h4>
+                    <h4 className="font-label text-[10px] uppercase tracking-[0.2em] text-on-surface-variant mb-3">Lookup Status</h4>
                     <p className="font-body text-sm leading-relaxed p-4 bg-surface-container-lowest/30 rounded-lg border-l-2 border-primary">
                       {auditResult.summary}
                     </p>
                   </div>
 
-                  {/* Reviews */}
-                  <div>
-                    <h4 className="font-label text-[10px] uppercase tracking-[0.2em] text-on-surface-variant mb-4">Sentiment Clusters & Reviews</h4>
-                    <div className="space-y-3">
-                      {auditResult.common_reviews.map((review, i) => (
-                        <div key={i} className="flex gap-4 p-4 bg-surface-container-highest/20 rounded-lg group hover:bg-surface-container-highest/40 transition-colors">
-                          <div className="text-primary-fixed/50 group-hover:text-primary-fixed transition-colors">
-                            <span className="material-symbols-outlined text-sm">forum</span>
-                          </div>
-                          <p className="text-xs font-body italic">"{review}"</p>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Key Data Points */}
-                  <div className="bg-surface-container-highest/20 p-6 rounded-xl border border-outline-variant/10">
-                    <h4 className="font-label text-[10px] uppercase tracking-[0.2em] text-on-surface-variant mb-4">Firmographic Metadata</h4>
-                    <div className="grid grid-cols-2 gap-y-4 gap-x-8">
-                       {[
-                         { label: 'Headquarters', val: auditResult.key_data_points.headquarters, icon: 'location_on' },
-                         { label: 'Industry', val: auditResult.key_data_points.industry, icon: 'category' },
-                         { label: 'Founded', val: auditResult.key_data_points.founded, icon: 'history' },
-                         { label: 'Risk Level', val: auditResult.key_data_points.risk_level, icon: 'warning' }
-                       ].map((item, i) => (
-                         <div key={i} className="flex items-center gap-3">
-                            <span className="material-symbols-outlined text-xs text-on-surface-variant">{item.icon}</span>
-                            <div>
-                              <p className="text-[9px] font-label uppercase tracking-widest text-on-surface-variant">{item.label}</p>
-                              <p className="text-xs font-bold">{item.val}</p>
-                            </div>
-                         </div>
-                       ))}
-                    </div>
-                  </div>
+                  <p className="text-xs text-on-surface-variant">
+                    This prototype does not verify merchants against live public registries, reviews, or bank records.
+                  </p>
                 </div>
               )}
             </div>

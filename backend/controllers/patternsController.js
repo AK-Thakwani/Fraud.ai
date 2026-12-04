@@ -72,7 +72,7 @@ exports.getSpendingAnalytics = async (req, res, next) => {
         MAX(amount::numeric) as max_amount,
         MIN(amount::numeric) as min_amount
        FROM Transactions
-       WHERE user_id = $1 
+       WHERE user_id = $1 AND deleted_at IS NULL
        AND created_at >= NOW() - INTERVAL '1 day' * $2
        GROUP BY category
        ORDER BY total_amount DESC`,

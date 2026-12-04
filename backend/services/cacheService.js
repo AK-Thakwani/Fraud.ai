@@ -10,6 +10,12 @@ const logger = require('../utils/logger');
 // In-memory fallback if Redis is unavailable
 const memoryCache = new Map();
 let useMemoryCache = false;
+const configuredNamespace = String(process.env.CACHE_NAMESPACE || 'fraudai').replace(/:+$/, '');
+if (!/^[A-Za-z0-9_-]+$/.test(configuredNamespace)) {
+  throw new Error('CACHE_NAMESPACE must contain only letters, numbers, underscores, and hyphens');
+}
+const CACHE_NAMESPACE = `${configuredNamespace}:`;
+const namespacedKey = (key) => `${CACHE_NAMESPACE}${key}`;
 
 // Create Redis client with error handling
 const redis = new Redis({
@@ -17,15 +23,16 @@ const redis = new Redis({
   port: process.env.REDIS_PORT || 6379,
   password: process.env.REDIS_PASSWORD || undefined,
   retryStrategy: (times) => {
-    // Stop retrying after 3 attempts to avoid log spam in development
+    if (times >= 3 && !useMemoryCache) {
+      useMemoryCache = true;
+      logger.warn('Redis remains unavailable. Using process-local cache until Redis reconnects.');
+    }
     if (times > 3) {
       if (!useMemoryCache) {
-        logger.warn('Redis connection failed after 3 attempts. Switching to in-memory cache.');
         useMemoryCache = true;
       }
-      return null; // Stop retrying
     }
-    return Math.min(times * 100, 2000);
+    return Math.min(times * 250, 10000);
   },
   enableReadyCheck: false,
   enableOfflineQueue: false,
@@ -58,7 +65,7 @@ const CACHE_KEYS = {
   USER_RISK_SCORE: (userId) => `user:risk:${userId}`,
   FRAUD_STATS: 'fraud:stats',
   SYSTEM_HEALTH: 'system:health',
-  MERCHANT_AUDIT: (name) => `merchant:audit:${name.toLowerCase().replace(/\s+/g, '_')}`,
+  MERCHANT_AUDIT: (name) => `merchant:audit:v2:${name.toLowerCase().replace(/\s+/g, '_')}`,
   COOLING_OFF: (userId, transactionId) => `cooling_off:${userId}:${transactionId}`
 };
 
@@ -91,7 +98,7 @@ const get = async (key) => {
       return null;
     }
 
-    const value = await redis.get(key);
+    const value = await redis.get(namespacedKey(key));
     if (value) {
       logger.debug('Cache hit', { key });
       return JSON.parse(value);
@@ -118,7 +125,7 @@ const set = async (key, value, ttl = 600) => {
       return true;
     }
 
-    await redis.setex(key, ttl, JSON.stringify(value));
+    await redis.setex(namespacedKey(key), ttl, JSON.stringify(value));
     logger.debug('Cache set', { key, ttl });
     return true;
   } catch (err) {
@@ -137,7 +144,7 @@ const delPrefix = async (prefix) => {
   try {
     if (useMemoryCache) {
       for (const key of memoryCache.keys()) {
-        if (key.startsWith(prefix)) {
+        if (key === prefix || key.startsWith(`${prefix}:`)) {
           memoryCache.delete(key);
         }
       }
@@ -145,16 +152,14 @@ const delPrefix = async (prefix) => {
       return true;
     }
 
-    const stream = redis.scanStream({
-      match: `${prefix}*`,
-      count: 100
-    });
-
     let deletedCount = 0;
+    const targetKey = namespacedKey(prefix);
+    const stream = redis.scanStream({ match: `${CACHE_NAMESPACE}*`, count: 100 });
     for await (const keys of stream) {
-      if (keys.length > 0) {
-        await redis.del(...keys);
-        deletedCount += keys.length;
+      const matchingKeys = keys.filter((key) => key === targetKey || key.startsWith(`${targetKey}:`));
+      if (matchingKeys.length > 0) {
+        await redis.del(...matchingKeys);
+        deletedCount += matchingKeys.length;
       }
     }
     
@@ -174,7 +179,7 @@ const del = async (key) => {
       return true;
     }
 
-    await redis.del(key);
+    await redis.del(namespacedKey(key));
     logger.debug('Cache deleted', { key });
     return true;
   } catch (err) {
@@ -188,7 +193,7 @@ const del = async (key) => {
  */
 const invalidateUserCache = async (userId) => {
   try {
-    const prefixes = [
+    const keys = [
       CACHE_KEYS.USER_PROFILE(userId),
       CACHE_KEYS.USER_TRANSACTIONS(userId),
       CACHE_KEYS.USER_PATTERNS(userId),
@@ -196,9 +201,7 @@ const invalidateUserCache = async (userId) => {
       CACHE_KEYS.USER_RISK_SCORE(userId)
     ];
 
-    for (const prefix of prefixes) {
-      await delPrefix(prefix);
-    }
+    await Promise.all(keys.map((key) => del(key)));
     
     logger.info('User cache invalidated with prefixes', { userId });
     return true;
@@ -219,8 +222,15 @@ const flushAll = async () => {
       return true;
     }
 
-    await redis.flushall();
-    logger.warn('All caches cleared');
+    let deletedCount = 0;
+    const stream = redis.scanStream({ match: `${CACHE_NAMESPACE}*`, count: 100 });
+    for await (const keys of stream) {
+      if (keys.length > 0) {
+        await redis.del(...keys);
+        deletedCount += keys.length;
+      }
+    }
+    logger.warn('Fraud.ai cache namespace cleared', { deletedCount, namespace: CACHE_NAMESPACE });
     return true;
   } catch (err) {
     logger.error('Flush all error', { error: err.message });

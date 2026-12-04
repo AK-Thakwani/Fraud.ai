@@ -1,8 +1,9 @@
-# ✅ WebSocket + AI/ML Implementation COMPLETE
+# WebSocket + AI/ML: historical implementation notes
 
 **Date:** March 18, 2026  
-**Status:** 🎉 PRODUCTION READY  
-**What You Have:** Sadapay-style Real-time AI Fraud Detection
+**Status:** Prototype documentation; not production validation.
+
+The remainder of this file is preserved as an unverified historical draft, not an implementation or deployment guide. Its performance, deployment, architecture, and readiness assertions are not evidence of current behavior. Customer approve/reject events are now stored only as feedback; they do not change model scores or provide training labels. Use `docs/SUPERVISOR_GAP_STATUS.md` for current limitations and release requirements.
 
 ---
 
@@ -26,11 +27,9 @@
 - `/metrics` - Model performance stats
 - `/health` - Health check endpoint
 
-### ✅ **Automatic Learning Pipeline**
-- User feedback stored as training data
-- Auto-retrain every 100 new labels
-- Model versioning & deployment
-- Automatic rollback if accuracy drops
+### **Customer feedback and model training**
+- Customer approve/reject events are feedback only, not verified fraud labels.
+- There is no automatic training, deployment, or rollback from those events.
 
 ### ✅ **Node.js ↔ Python Bridge**
 - ML service integration via HTTP
@@ -53,7 +52,7 @@
 | `WEBSOCKET_ML_GUIDE.md` | 600+ | Complete documentation |
 | `START_ALL.sh` / `START_ALL.bat` | 100 | Startup scripts |
 
-**Total New Code:** ~1,600 lines of production-ready code
+**Historical estimate:** ~1,600 lines; this is not a production-readiness assessment.
 
 ---
 
@@ -93,9 +92,8 @@ npm run start:queue
 ## 🧠 AI Model: Why XGBoost + Isolation Forest?
 
 ### **XGBoost (Primary - 70%)**
-✅ Fast (10-50ms per prediction)  
-✅ Accurate (85%+ AUC)  
-✅ Explainable (can show why blocked)  
+⚠️ Prototype scoring; latency and model performance have not been independently measured
+⚠️ Explanations are limited to the model component and available feature data
 ✅ Works with limited data  
 ✅ Industry standard (PayPal, Uber, etc.)  
 
@@ -129,29 +127,20 @@ User sees: "Approve this transaction?"
   ↓
 User approves/rejects
   ↓
-Data collected for training
+Customer feedback is recorded separately from model labels
 ```
 
-### **2. Automatic Learning**
-```
-100 user approvals/rejections collected
-  ↓
-Model retrained overnight
-  ↓
-New model tested against old one
-  ↓
-If better accuracy: Deploy automatically
-  ↓
-Users benefit from improved fraud detection
-```
+### **2. Model updates**
 
-### **3. Fallback Protection**
+Model training, evaluation, approval, and deployment require a separately controlled process. Customer feedback is not used as a training label.
+
+### **3. Fallback behavior**
 ```
 If ML API is down:
   ├─ Fallback to rule-based scoring
   ├─ Rules: Amount, merchant, device, location
   ├─ System continues working
-  └─ No downtime for users
+  └─ Availability is not guaranteed by fallback scoring
 ```
 
 ### **4. Explainable Predictions**
@@ -164,23 +153,9 @@ Users understand WHY they're being asked to verify
 
 ---
 
-## 📈 Performance Expectations
+## Performance and model evidence
 
-### **Throughput**
-- Single transaction: 30-50ms
-- Batch (100 txns): 500-700ms
-- Concurrent: 1000+ txns/sec
-
-### **Accuracy** (After training)
-- AUC-ROC: ~0.88
-- Precision: ~0.85
-- Recall: ~0.82
-
-### **Resource Usage**
-- Backend memory: 150-200 MB
-- ML memory: 100-150 MB
-- CPU per score: ~5-10%
-- Total: ~300MB RAM, 15-20% CPU
+No latency, throughput, resource-use, AUC, precision, or recall figures in this historical guide are verified measurements. Do not use them as performance or production-readiness claims; validate each serving model with provenance-documented, temporally separated data and production-like load tests.
 
 ---
 
@@ -290,8 +265,8 @@ function approve(txId) {
 
 ### **Day 8-14: Auto-Training Begins**
 - User approvals/rejections flow in
-- Every 100 labels → Automatic retraining
-- Model improves automatically
+- Customer decisions are not used as training labels.
+- No automatic retraining is enabled by these WebSocket events.
 
 ### **Day 15+: Optimal Performance**
 - Model learns your users' patterns

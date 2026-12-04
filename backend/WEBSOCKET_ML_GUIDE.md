@@ -1,14 +1,16 @@
-# 🤖 WebSocket + AI/ML Implementation Guide
+# WebSocket + ML prototype guide
 
 **Date:** March 18, 2026  
-**Status:** ✅ COMPLETE - Ready for Testing  
-**Architecture:** Sadapay-style Real-time Fraud Detection
+**Status:** Historical prototype guide; not production validation.
+**Architecture:** Prototype WebSocket scoring flow
+
+The performance figures, training/deployment claims, and readiness statements in this guide are not verified evidence. Customer approve/reject events are recorded as user feedback only; they are not fraud labels and do not trigger retraining.
 
 ---
 
 ## 📋 Overview
 
-You now have a **production-ready fraud detection system** with:
+The prototype includes code paths for:
 - ✅ Real-time WebSocket alerts
 - ✅ XGBoost ML model for scoring
 - ✅ Automatic learning from user feedback
@@ -50,10 +52,8 @@ You now have a **production-ready fraud detection system** with:
                      │
 ┌────────────────────▼────────────────────────────┐
 │   Training Pipeline (BullMQ)                    │
-│  ├─ Collect user feedback                       │
-│  ├─ Extract features                            │
-│  ├─ Retrain model (every 100 labels)            │
-│  └─ Deploy new model automatically              │
+│  ├─ Customer feedback is stored separately      │
+│  └─ Model training/deployment is not automatic  │
 └─────────────────────────────────────────────────┘
 ```
 
@@ -61,16 +61,9 @@ You now have a **production-ready fraud detection system** with:
 
 ## 📊 Which ML Model We're Using
 
-### **XGBoost Classifier** (Primary - 70% weight)
-```
-Why XGBoost?
-✅ Fast predictions (10-50ms)
-✅ High accuracy (85%+ AUC on typical fraud datasets)
-✅ Explainable (can explain why a transaction is flagged)
-✅ Handles missing data well
-✅ Works great with limited training data
-✅ Production-tested (used by PayPal, Uber, etc.)
-```
+### **XGBoost classifier**
+
+XGBoost is used in the prototype model path. The historical weight, tree count, latency, accuracy, and production-use claims below were not independently verified. Do not treat this guide as evidence of serving configuration or model quality.
 
 **How it works:**
 - Ensemble of 100 decision trees
@@ -78,14 +71,11 @@ Why XGBoost?
 - Combined voting = final fraud score
 - Threshold at 0.6 for high-risk
 
-### **Isolation Forest** (Secondary - 30% weight)
+### **Isolation Forest**
 ```
 Why Isolation Forest?
 ✅ Detects anomalies (unusual transactions)
-✅ Fast and scalable
-✅ Works well with high-dimensional data
-✅ Unsupervised (learns without labels)
-✅ Complements XGBoost nicely
+⚠️ Configuration and performance are not established by this guide
 ```
 
 **How it works:**
@@ -94,14 +84,9 @@ Why Isolation Forest?
 - Score: -1 (anomaly) to +1 (normal)
 - Combined with XGBoost for better decisions
 
-### **Final Score Calculation**
-```
-Risk Score = (0.7 × XGBoost Probability) + (0.3 × Isolation Forest Anomaly Score)
-Range: 0 to 1
-- < 0.5  → Low risk (Approve)
-- 0.5-0.7 → Medium risk (Review/Confirm)
-- > 0.7  → High risk (Block/Alert)
-```
+### **Score interpretation**
+
+Serving scores and thresholds are uncalibrated risk indices, not probability guarantees or automatic authorization decisions. Review the current scoring code and policy before relying on any example below.
 
 ---
 
@@ -120,7 +105,7 @@ Range: 0 to 1
    ├─ Send WebSocket alert
    ├─ User receives notification
    ├─ User can approve/reject
-   └─ Feedback stored for training
+   └─ Customer feedback is stored separately, not used as a model label
 ```
 
 ### **Frontend Implementation** (React)
@@ -172,8 +157,8 @@ socket.emit('subscribe:fraudAlerts');
 |-------|------|-----------|---------|
 | `user:authenticate` | Client | → | Authenticate WebSocket connection |
 | `transaction:verify` | Client | → | Request fraud check for transaction |
-| `transaction:approve` | Client | → | User approves (add to training data) |
-| `transaction:reject` | Client | → | User rejects (add to training data) |
+| `transaction:approve` | Client | → | Record customer approval as feedback |
+| `transaction:reject` | Client | → | Record customer rejection as feedback |
 | `subscribe:fraudAlerts` | Client | → | Listen for fraud notifications |
 | `alert:fraud` | Backend | ← | Real-time fraud alert to user |
 | `transaction:confirmed` | Backend | ← | Confirmation of user approval |
@@ -265,42 +250,9 @@ socket.emit('user:authenticate', { userId: '123', token: 'jwt' });
 
 ---
 
-## 🧠 Model Training Pipeline
+## 🧠 Model training boundary
 
-### **Auto-Training Flow**
-
-```
-User marks transaction as fraud/legitimate
-  ↓
-Data stored in TrainingData table
-  ↓
-Counter: +1
-  ↓
-When counter reaches 100:
-  ├─ Extract features from all new samples
-  ├─ Call model.train()
-  ├─ Evaluate on test set
-  ├─ If accuracy improved:
-  │  └─ Save new model
-  │  └─ Deploy automatically
-  │  └─ Show model version to users
-  └─ If accuracy worse:
-     └─ Keep old model
-     └─ Log reasons
-```
-
-### **Training Data Format**
-
-```javascript
-// In TrainingData table
-{
-  transaction_id: 123,
-  user_id: 456,
-  user_decision: 'APPROVED' | 'REJECTED', // User feedback
-  created_at: '2024-01-15T10:30:00Z',
-  retrained: false // Marks if used in training
-}
-```
+Customer decisions are not ground-truth fraud labels. The WebSocket approve/reject handlers do not add records to a model-training dataset, alter a model score, or trigger retraining. Model updates must use a separately governed, verified-label process.
 
 ### **Retraining Manually**
 
@@ -445,11 +397,7 @@ Adjust based on:
 - Batch (100 txns): 500-700ms
 - Throughput: 1000+ txns/sec
 
-### **Accuracy** (After Training)
-- AUC-ROC: ~0.88
-- Precision: ~0.85
-- Recall: ~0.82
-- F1-Score: ~0.83
+No latency, throughput, AUC, precision, recall, or F1 figures are independently verified by this guide. Do not treat historical estimates as model-performance evidence.
 
 ### **Resource Usage**
 - Memory: 200-300 MB (ML model)

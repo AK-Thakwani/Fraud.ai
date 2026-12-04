@@ -22,6 +22,9 @@ const errorHandler = (err, req, res, next) => {
   if (err.message === 'Invalid credentials') {
     statusCode = 401;
     message = 'Invalid email or password';
+  } else if (err.code === 'TARGET_REPORT_RATE_LIMIT') {
+    statusCode = 429;
+    message = err.message;
   } else if (err.message === 'User already exists') {
     statusCode = 400;
     message = 'Email already registered';

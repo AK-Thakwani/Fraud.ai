@@ -28,25 +28,25 @@ const AuthLayout = ({ children }) => {
           <div className="space-y-6">
             <div className="border-l-2 border-primary pl-4">
               <p className="text-sm font-mono text-primary uppercase tracking-[0.2em] font-bold mb-1">
-                Pakistan's First
+                Fraud risk analysis
               </p>
               <p className="text-muted-foreground text-sm leading-relaxed">
-                Real-time fraud detection powered by AI. Protect your customers with 99.83% accuracy anomaly detection.
+                AI-assisted risk scoring for demonstration. Scores are not calibrated probabilities and require human review.
               </p>
             </div>
             
             <div className="grid grid-cols-2 gap-4">
               <div className="bg-card/50 border border-border p-4 rounded-md backdrop-blur-sm">
                 <span className="block text-[10px] text-muted-foreground uppercase font-mono tracking-widest mb-1">
-                  Detection Accuracy
+                  Model Validation
                 </span>
-                <span className="text-2xl font-mono text-primary">99.8<span className="text-xs">%</span></span>
+                <span className="text-2xl font-mono text-primary">Pending</span>
               </div>
               <div className="bg-card/50 border border-border p-4 rounded-md backdrop-blur-sm">
                 <span className="block text-[10px] text-muted-foreground uppercase font-mono tracking-widest mb-1">
-                  Real-time Processing
+                  Decision Support
                 </span>
-                <span className="text-2xl font-mono text-emerald-500">LIVE</span>
+                <span className="text-2xl font-mono text-emerald-500">Review</span>
               </div>
             </div>
           </div>

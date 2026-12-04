@@ -7,6 +7,7 @@ const router = express.Router();
 const { asyncHandler } = require('../middleware/validationMiddleware');
 const fraudController = require('../controllers/fraudController');
 const authMiddleware = require('../middleware/authMiddleware');
+const authorizeRoles = require('../middleware/authorizeRoles');
 
 // All routes require authentication
 router.use(authMiddleware);
@@ -49,6 +50,6 @@ router.post('/cooling-off/resolve', asyncHandler(fraudController.resolveCoolingO
 // @route   GET api/fraud/intelligence-summary
 // @desc    Get live drift & 2026 protection telemetry
 // @access  Private
-router.get('/intelligence-summary', asyncHandler(fraudController.getIntelligenceSummary));
+router.get('/intelligence-summary', authorizeRoles('admin', 'analyst'), asyncHandler(fraudController.getIntelligenceSummary));
 
 module.exports = router;
